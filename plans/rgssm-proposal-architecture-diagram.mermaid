@@ -1,0 +1,50 @@
+---
+title: RGSSM - Reentrant Graph Selective State-Space Model
+---
+flowchart TD
+    TEXT(["Text Sequence(s)"]) --> PARSER
+
+    PARSER["Stage 1: AMR Parser<br/>inherited, unchanged<br/>e.g. AMRBART or LeakDistill-quality backbone"]
+    PARSER --> GRAPH
+
+    GRAPH[["Stage 2: AMR Graph<br/>reentrancy preserved as multi-parent nodes"]]
+
+    GRAPH --> MTA
+    GRAPH --> MTB
+    GRAPH --> RB
+
+    subgraph MT["Stage 3: Multi-Traversal Generation"]
+        MTA["Order A: PENMAN depth-first<br/>the parser's native order, free"]
+        MTB["Order B: reentrancy-complementary path<br/>enters each reentrant node<br/>through a different parent than Order A"]
+    end
+
+    RB["Stage 4: Sparse Reentrancy Bias<br/>touches only reentrant nodes, cost O(r)<br/>alternate-path relation labels through a small MLP"]
+
+    MTA --> SSMA
+    MTB --> SSMB
+    RB -.->|"injected at reentrant steps"| SSMA
+    RB -.->|"injected at reentrant steps"| SSMB
+
+    subgraph SCAN["Stage 5: Bidirectional Selective SSM"]
+        SSMA["Bidirectional Mamba scan<br/>over Order A"]
+        SSMB["Bidirectional Mamba scan<br/>over Order B"]
+    end
+
+    SSMA --> POOL
+    SSMB --> POOL
+
+    POOL["Stage 6: Cross-Traversal Pooling<br/>learned attention pool<br/>combines both node representations"]
+
+    POOL --> READOUT["Stage 7: Task Readout<br/>unchanged, task-specific"]
+    READOUT --> OUT(["Task Output"])
+
+    classDef novel fill:#dcf5df,stroke:#2e7d32,stroke-width:2px
+    classDef inherited fill:#eef1f5,stroke:#5a6b7d,stroke-width:1px
+
+    class MTB,RB,POOL novel
+    class PARSER,MTA,SSMA,SSMB inherited
+
+    LEGEND1["Green = added by this design"]
+    LEGEND2["Gray = inherited from cited prior work"]
+    class LEGEND1 novel
+    class LEGEND2 inherited

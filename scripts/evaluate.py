@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""
+CLI Evaluation and Profiling Script for RGSSM.
+==============================================
+
+Usage:
+    # 1. Run ablation study on sample/corpus graphs:
+    python scripts/evaluate.py --ablation
+
+    # 2. Run ablation on a custom AMR dataset:
+    python scripts/evaluate.py --amr-dir data/amr3.0/test.txt --ablation
+
+    # 3. Profile GPU latency and memory scaling across graph sizes:
+    python scripts/evaluate.py --profile
+
+    # 4. Evaluate a specific trained checkpoint:
+    python scripts/evaluate.py --checkpoint checkpoints/best.pt --amr-dir data/amr3.0/test.txt
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+import torch
+
+from rgssm.baselines import build_gat_baseline, build_gcn_baseline, build_graph_transformer_baseline
+from rgssm.data.amr_parser import load_amr_corpus, load_sample_graphs
+from rgssm.data.collate import ConceptVocab, RelationVocab
+from rgssm.data.dataset import AMRDataset
+from rgssm.evaluation.benchmark import BucketedBenchmark
+from rgssm.evaluation.evaluator import run_full_ablation_study
+from rgssm.evaluation.profiler import compare_scaling_profiles
+from rgssm.models.backbone import build_rgssm
+from rgssm.training.trainer import eval_step
+from rgssm.utils.device import get_device, seed_everything
+from rgssm.utils.logging import get_logger
+
+log = get_logger(__name__)
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="RGSSM Evaluation and Profiling Suite")
+    parser.add_argument("--amr-dir", type=str, default=None, help="Path to AMR corpus file or directory")
+    parser.add_argument("--checkpoint", type=str, default=None, help="Path to trained model checkpoint (.pt)")
+    parser.add_argument("--stage", type=str, default="C", choices=["A", "B", "C"], help="RGSSM model stage")
+    parser.add_argument("--ablation", action="store_true", help="Run full cross-model ablation comparison")
+    parser.add_argument("--profile", action="store_true", help="Run GPU latency and peak memory scaling sweep")
+    parser.add_argument("--seed", type=int, default=42, help="Random seed")
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    seed_everything(args.seed)
+    device = get_device()
+    log.info(f"Target execution device: {device}")
+
+    # 1. Scaling Profiler Mode
+    if args.profile:
+        log.info("Running Empirical Scaling Profile across graph sizes...")
+        sample_graphs = load_sample_graphs()
+        concept_vocab = ConceptVocab.from_graphs(sample_graphs)
+        relation_vocab = RelationVocab.from_graphs(sample_graphs)
+
+        d_model = 64
+        profiling_models = {
+            "RGSSM (Stage C)": build_rgssm("C", vocab_size=len(concept_vocab), d_model=d_model, n_layers=2, num_relations=len(relation_vocab)).to(device),
+            "Graph Transformer": build_graph_transformer_baseline(vocab_size=len(concept_vocab), d_model=d_model, n_layers=2).to(device),
+            "GAT Baseline": build_gat_baseline(vocab_size=len(concept_vocab), d_model=d_model, n_layers=2).to(device),
+        }
+
+        sizes = [20, 50, 100, 200, 400]
+        results_map = compare_scaling_profiles(
+            models=profiling_models,
+            graph_sizes=sizes,
+            concept_vocab=concept_vocab,
+            relation_vocab=relation_vocab,
+        )
+
+        print("\n" + "=" * 75)
+        print(f"{'Model Architecture':<22} | {'Nodes (N)':<10} | {'Latency (ms)':<14} | {'Peak VRAM (MB)':<14}")
+        print("-" * 75)
+        for model_name, res_list in results_map.items():
+            for r in res_list:
+                print(f"{model_name:<22} | {r.num_nodes:<10} | {r.mean_time_ms:<14.2f} | {r.peak_memory_mb:<14.2f}")
+            print("-" * 75)
+        print("=" * 75 + "\n")
+        return 0
+
+    # 2. Load Evaluation Data
+    if args.amr_dir:
+        log.info(f"Loading evaluation graphs from: {args.amr_dir}")
+        graphs = load_amr_corpus(args.amr_dir)
+    else:
+        log.info("No --amr-dir specified, using built-in multi-reentrant sample graphs")
+        graphs = load_sample_graphs()
+
+    log.info(f"Loaded {len(graphs)} graphs for evaluation.")
+    concept_vocab = ConceptVocab.from_graphs(graphs)
+    relation_vocab = RelationVocab.from_graphs(graphs)
+
+    # 3. Full Ablation Mode
+    if args.ablation:
+        log.info("Constructing bucketed benchmark partitions...")
+        benchmark = BucketedBenchmark.from_graphs(graphs)
+
+        d_model = 64
+        models = {
+            "Stage_A": build_rgssm("A", vocab_size=len(concept_vocab), d_model=d_model, n_layers=2, num_relations=len(relation_vocab)).to(device),
+            "Stage_B": build_rgssm("B", vocab_size=len(concept_vocab), d_model=d_model, n_layers=2, num_relations=len(relation_vocab)).to(device),
+            "Stage_C": build_rgssm("C", vocab_size=len(concept_vocab), d_model=d_model, n_layers=2, num_relations=len(relation_vocab)).to(device),
+            "GCN": build_gcn_baseline(vocab_size=len(concept_vocab), d_model=d_model, n_layers=2).to(device),
+            "GAT": build_gat_baseline(vocab_size=len(concept_vocab), d_model=d_model, n_layers=2).to(device),
+            "GraphTransformer": build_graph_transformer_baseline(vocab_size=len(concept_vocab), d_model=d_model, n_layers=2).to(device),
+        }
+
+        log.info("Executing cross-model multi-bucket evaluation...")
+        report = run_full_ablation_study(
+            models=models,
+            benchmark=benchmark,
+            concept_vocab=concept_vocab,
+            relation_vocab=relation_vocab,
+        )
+
+        print("\n" + "=" * 70)
+        print("ABLATION STUDY REPORT (ACCURACY BY BUCKET)")
+        print("=" * 70)
+        print(report.to_markdown_table(metric="accuracy"))
+        print("\n" + "=" * 70)
+        print("REENTRANCY HYPOTHESIS ANALYSIS (STAGE C VS STAGE B GAIN)")
+        print("=" * 70)
+        gains = report.analyze_reentrancy_gain()
+        for k, v in gains.items():
+            print(f"  {k}: {v}")
+        print("=" * 70 + "\n")
+        return 0
+
+    # 4. Single Checkpoint Evaluation Mode
+    if args.checkpoint:
+        log.info(f"Loading checkpoint from: {args.checkpoint}")
+        model = build_rgssm(
+            stage=args.stage,
+            vocab_size=len(concept_vocab),
+            num_relations=len(relation_vocab),
+        )
+        ckpt = torch.load(args.checkpoint, map_location=device, weights_only=False)
+        model.load_state_dict(ckpt["model_state_dict"])
+        model.to(device)
+        model.eval()
+
+        dataset = AMRDataset(graphs)
+        from rgssm.evaluation.evaluator import evaluate_model_on_dataset
+        metrics = evaluate_model_on_dataset(
+            model=model,
+            dataset=dataset,
+            concept_vocab=concept_vocab,
+            relation_vocab=relation_vocab,
+            device=device,
+        )
+        print("\n" + "=" * 50)
+        print(f"CHECKPOINT EVALUATION RESULTS ({args.checkpoint})")
+        print("=" * 50)
+        print(f"  Loss:     {metrics['loss']:.4f}")
+        print(f"  Accuracy: {metrics['accuracy']:.4f}")
+        print("=" * 50 + "\n")
+        return 0
+
+    log.info("No action specified. Run with --help, --ablation, or --profile.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

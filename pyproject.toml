@@ -1,0 +1,85 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rgssm"
+version = "0.1.0"
+description = "RGSSM: A Reentrant Graph Selective State-Space Model for Abstract Meaning Representation"
+readme = "README.md"
+requires-python = ">=3.9"
+license = {text = "MIT"}
+authors = [
+    {name = "Soumyaneel"},
+]
+
+dependencies = [
+    # Core deep learning
+    "torch>=2.1.0",
+
+    # State space models
+    # NOTE: mamba-ssm and causal-conv1d require CUDA and must be installed
+    # with --no-build-isolation. See requirements.txt for install instructions.
+    # "causal-conv1d>=1.2.0",
+    # "mamba-ssm>=1.2.0",
+
+    # AMR parsing and evaluation
+    "penman>=1.2.0",
+    "smatch>=1.0",
+
+    # Graph libraries
+    "networkx>=3.0",
+
+    # Configuration
+    "hydra-core>=1.3",
+    "omegaconf>=2.3",
+
+    # Experiment tracking (both optional, user chooses)
+    "tensorboard>=2.14",
+
+    # Utilities
+    "numpy>=1.24",
+    "tqdm>=4.65",
+    "rich>=13.0",
+]
+
+[project.optional-dependencies]
+cuda = [
+    "causal-conv1d>=1.2.0",
+    "mamba-ssm>=1.2.0",
+]
+wandb = [
+    "wandb>=0.15",
+]
+baselines = [
+    "torch-geometric>=2.4",
+]
+dev = [
+    "pytest>=7.4",
+    "pytest-cov>=4.1",
+    "ruff>=0.1",
+    "mypy>=1.5",
+]
+all = [
+    "rgssm[cuda,wandb,baselines,dev]",
+]
+
+[tool.setuptools.packages.find]
+include = ["rgssm*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-v --tb=short"
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP"]
+
+[tool.mypy]
+python_version = "3.9"
+warn_return_any = true
+warn_unused_configs = true
