@@ -66,3 +66,11 @@ python scripts/sanity_check.py
 ## References
 
 See [plans/rgssm-proposal.md](plans/rgssm-proposal.md) for the full research proposal and literature review.
+
+See [plans/rgssm-implementation-plan.md](plans/rgssm-implementation-plan.md) for the implementation plan and timeline.
+ 
+See [plans/rgssm-architecture.md](plans/rgssm-architecture.md) for a detailed architecture diagram and explanation of the RGSSM model.
+
+See [/guide.md](guide.md) for a user guide and instructions for running experiments.
+
+See [/init.txt](init.txt) for a list of initial experiments and benchmarks to run.
