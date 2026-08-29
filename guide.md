@@ -33,6 +33,8 @@ It achieves **strictly linear $\mathcal{O}(N)$ computational complexity** and lo
 
 ## 2. Directory Structure & Key Files
 
+The codebase has been organized into a clean, consolidated module structure:
+
 ```
 RGSSM/
 ├── configs/
@@ -44,18 +46,42 @@ RGSSM/
 ├── progress/
 │   └── implementation-status-and-analysis.md # Detailed technical status audit
 ├── rgssm/
-│   ├── baselines/            # Pure-PyTorch GCN, GAT, and Graph Transformer
-│   ├── data/                 # Graph parsing, Order A/B traversals, collation, vocabs
-│   ├── evaluation/           # Bucketed benchmarks, latency profiler, ablation study
-│   ├── models/               # Selective scan, Bi-Mamba, Reentrancy bias, Pooling, Backbone
-│   ├── training/             # Trainer, AMP FP16/BF16, AdamW, metrics, cosine scheduler
-│   └── utils/                # Config loader, CUDA device manager, logger, seeds
+│   ├── baselines/
+│   │   ├── baselines.py      # Pure-PyTorch GCN, GAT, and Graph Transformer baselines
+│   │   └── __init__.py
+│   ├── data/
+│   │   ├── graph.py          # Explicit AMRGraph data structure & connectivity repair
+│   │   ├── traversal.py      # Dual DFS traversals (Order A/B) & reentrancy statistics
+│   │   ├── pipeline.py       # AMR parser, dataset, collation, vocabs & corruption
+│   │   └── __init__.py
+│   ├── evaluation/
+│   │   ├── evaluation.py     # Bucketed benchmarks, latency profiler, ablation study
+│   │   └── __init__.py
+│   ├── models/
+│   │   ├── scan.py           # Pure-PyTorch & CUDA Selective Scan, Bi-Mamba blocks
+│   │   ├── components.py     # Reentrancy bias, cross-traversal pooling, readout heads
+│   │   ├── backbone.py       # RGSSMBackbone (Stages A, B, C) and top-level wrapper
+│   │   └── __init__.py
+│   ├── training/
+│   │   ├── trainer.py        # RGSSMTrainer, MetricTracker, AMP FP16/BF16, optimizers
+│   │   └── __init__.py
+│   └── utils/
+│       ├── utils.py          # Config loader, device manager, logger, deterministic seeds
+│       └── __init__.py
 ├── scripts/
 │   ├── sanity_check.py       # Phase 0 environment verification
 │   ├── train.py              # CLI training entry point
 │   └── evaluate.py           # CLI evaluation, ablation benchmarks, and latency profiler
 ├── tests/                    # 107 automated unit & integration tests
-└── guide.md                  # This operational manual
+│   ├── test_baselines.py     # GNN & Graph Transformer baseline tests
+│   ├── test_evaluation.py    # Benchmark, profiler, and ablation tests
+│   ├── test_scan.py          # SSM scan, bidirectional Mamba, and model tests
+│   ├── test_training.py      # Collation, dataset, metrics, and trainer tests
+│   ├── test_traversal.py     # Graph construction, Order A/B, and reentrancy tests
+│   └── test_utils.py         # Config, logging, and device utility tests
+├── guide.md                  # This operational manual
+├── init.txt                  # Quick start instructions
+└── pyproject.toml            # Package installation metadata
 ```
 
 ---
@@ -63,13 +89,13 @@ RGSSM/
 ## 3. Environment & Hardware Setup
 
 ### 3.1 Virtual Environment & Dependencies
-The active virtual environment contains **PyTorch 2.6.0 with CUDA 12.4** support:
+Create and activate your Python environment (Python 3.10+ recommended):
 
 ```powershell
 # Activate the virtual environment in PowerShell
 .\.venv\Scripts\Activate.ps1
 
-# Verify PyTorch detects your NVIDIA GPU
+# Verify PyTorch detects your GPU
 python -c "import torch; print('CUDA Available:', torch.cuda.is_available(), '| Device:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU')"
 ```
 
@@ -288,7 +314,7 @@ Verify that all 107 unit and integration tests pass:
 pytest tests/ -v
 ```
 
-Test breakdown:
+Test breakdown (107 tests total):
 - `tests/test_scan.py` (22 tests): SSM selective recurrence, bidirectional scanning, bias projection, pooling, scatter-mean reordering.
 - `tests/test_traversal.py` (25 tests): Graph construction, Order A/B DFS generation, connectivity repair, reentrancy distributions.
 - `tests/test_training.py` (36 tests): Vocabularies, batch collation, corruption masks, AMP FP16/BF16, GradScaler, trainer loop.
