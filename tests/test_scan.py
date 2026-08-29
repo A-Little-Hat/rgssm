@@ -154,7 +154,7 @@ class TestBidirectionalMamba:
 
         B, L, D = 2, 8, batch_params["d_model"]
         block = BidirectionalMambaBlock(
-            d_model=D, d_state=4, d_conv=4, expand=2, use_cuda_mamba=False,
+            d_model=D, d_state=4, d_conv=4, expand=2,
         )
 
         x = torch.randn(B, L, D)
@@ -167,7 +167,7 @@ class TestBidirectionalMamba:
 
         D = batch_params["d_model"]
         block = BidirectionalMambaBlock(
-            d_model=D, d_state=4, d_conv=4, expand=2, use_cuda_mamba=False,
+            d_model=D, d_state=4, d_conv=4, expand=2,
         )
 
         x = torch.randn(1, 4, D, requires_grad=True)
@@ -188,7 +188,6 @@ class TestStackedMamba:
         B, L, D = 2, 8, batch_params["d_model"]
         stack = StackedBidirectionalMamba(
             d_model=D, n_layers=3, d_state=4, d_conv=4, expand=2,
-            use_cuda_mamba=False,
         )
 
         x = torch.randn(B, L, D)
@@ -303,7 +302,6 @@ class TestRGSSMBackbone:
             "dropout": 0.0,
             "vocab_size": 100,
             "max_nodes": 32,
-            "use_cuda_mamba": False,
         }
 
     @pytest.fixture

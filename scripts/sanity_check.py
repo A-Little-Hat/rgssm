@@ -99,32 +99,27 @@ def check_penman() -> bool:
         return False
 
 
-# ── Check 2: mamba-ssm ───────────────────────────────────────────────────────
+# ── Check 2: Pure-PyTorch Mamba Selective Scan ──────────────────────────────
 
-def check_mamba() -> bool | None:
-    """Run a forward + backward pass through a minimal Mamba block."""
-    header("Check 2: mamba-ssm — forward/backward pass")
+def check_mamba() -> bool:
+    """Run a forward + backward pass through PureTorchMambaBlock."""
+    header("Check 2: Pure-PyTorch Mamba — forward/backward pass")
 
     try:
         import torch
+        from rgssm.models import PureTorchMambaBlock, BidirectionalMambaBlock
 
-        if not torch.cuda.is_available():
-            skip("CUDA not available — mamba-ssm CUDA kernels require a GPU")
-            skip("This is OK for development; full training requires CUDA")
-            return None  # skip, not fail
-
-        import mamba_ssm
-        from mamba_ssm import Mamba
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
         # Create a minimal Mamba block
         d_model = 64
         batch_size = 2
         seq_len = 32
 
-        model = Mamba(d_model=d_model, d_state=16, d_conv=4, expand=2).cuda()
+        model = BidirectionalMambaBlock(d_model=d_model, d_state=16, d_conv=4, expand=2).to(device)
 
         # Dummy input
-        x = torch.randn(batch_size, seq_len, d_model, device="cuda", requires_grad=False)
+        x = torch.randn(batch_size, seq_len, d_model, device=device, requires_grad=True)
 
         # Forward pass
         y = model(x)
@@ -139,18 +134,13 @@ def check_mamba() -> bool | None:
             p.grad is not None for p in model.parameters() if p.requires_grad
         )
 
-        ok(f"mamba-ssm {mamba_ssm.__version__} — forward pass: {x.shape} → {y.shape}")
+        ok(f"Pure-PyTorch Mamba (device={device}) - forward pass: {x.shape} -> {y.shape}")
         ok(f"Backward pass completed, gradients present: {has_grads}")
 
         return True
 
-    except ImportError:
-        skip("mamba-ssm not installed — install with:")
-        skip("  pip install causal-conv1d --no-build-isolation")
-        skip("  pip install mamba-ssm --no-build-isolation")
-        return None
     except Exception as e:
-        fail(f"mamba-ssm check failed: {e}")
+        fail(f"Pure-PyTorch Mamba check failed: {e}")
         traceback.print_exc()
         return False
 

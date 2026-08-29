@@ -5,14 +5,10 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1  # Windows PowerShell
 # source .venv/bin/activate   # Linux / macOS
 
-# 2. Install PyTorch with CUDA (e.g., CUDA 12.1/12.4)
-pip install torch --index-url https://download.pytorch.org/whl/cu121
+# 2. Install PyTorch (matching your hardware: CPU, CUDA, or MPS)
+pip install torch
 
-# 3. Optional: Install CUDA Mamba (GPU kernel acceleration)
-# pip install causal-conv1d --no-build-isolation
-# pip install mamba-ssm --no-build-isolation
-
-# 4. Install RGSSM & Dependencies
+# 3. Install RGSSM & Dependencies (100% Pure PyTorch)
 pip install -r requirements.txt
 pip install -e .
 

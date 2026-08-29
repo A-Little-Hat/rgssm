@@ -1,21 +1,14 @@
 # RGSSM Requirements
 # ===================
 #
-# Install order matters for CUDA-dependent packages:
+# RGSSM uses a 100% Pure-PyTorch selective state-space scan engine
+# with zero compiled C++/CUDA build isolation dependencies.
 #
-#   1. Install PyTorch with CUDA first:
-#      pip install torch --index-url https://download.pytorch.org/whl/cu121
+# Installation:
+#   1. Install PyTorch matching your hardware (CPU, CUDA, or ROCm):
+#      pip install torch
 #
-#   2. Install causal-conv1d (required by mamba-ssm):
-#      pip install causal-conv1d --no-build-isolation
-#
-#   3. Install mamba-ssm:
-#      pip install mamba-ssm --no-build-isolation
-#
-#   4. Install remaining dependencies:
-#      pip install -r requirements.txt
-#
-#   Or for CPU-only development (no mamba-ssm CUDA kernels):
+#   2. Install project dependencies:
 #      pip install -r requirements.txt
 
 # AMR parsing and evaluation

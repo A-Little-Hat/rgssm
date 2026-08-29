@@ -47,15 +47,15 @@ def sample_setup():
 
     model_a = build_rgssm(
         stage="A", task="denoising", vocab_size=len(c_vocab),
-        d_model=32, n_layers=1, d_state=4, d_conv=4, expand=2, use_cuda_mamba=False,
+        d_model=32, n_layers=1, d_state=4, d_conv=4, expand=2,
     )
     model_b = build_rgssm(
         stage="B", task="denoising", vocab_size=len(c_vocab),
-        d_model=32, n_layers=1, d_state=4, d_conv=4, expand=2, use_cuda_mamba=False,
+        d_model=32, n_layers=1, d_state=4, d_conv=4, expand=2,
     )
     model_c = build_rgssm(
         stage="C", task="denoising", vocab_size=len(c_vocab),
-        d_model=32, n_layers=1, d_state=4, d_conv=4, expand=2, use_cuda_mamba=False,
+        d_model=32, n_layers=1, d_state=4, d_conv=4, expand=2,
         num_relations=len(r_vocab),
     )
 

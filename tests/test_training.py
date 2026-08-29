@@ -307,7 +307,6 @@ def small_setup(sample_graphs):
         d_conv=4,
         expand=2,
         dropout=0.0,
-        use_cuda_mamba=False,
         num_relations=len(relation_vocab),
     )
 

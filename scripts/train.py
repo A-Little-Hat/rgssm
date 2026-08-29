@@ -86,7 +86,6 @@ def main() -> int:
         d_conv=typed.model.d_conv,
         expand=typed.model.expand,
         dropout=typed.model.dropout,
-        use_cuda_mamba=device.type == "cuda",
         num_relations=len(relation_vocab),
     )
 

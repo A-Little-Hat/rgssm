@@ -17,22 +17,15 @@ RGSSM routes AMR graphs through a 7-stage pipeline:
 ## Setup
 
 ```bash
-# 1. Create environment (Python 3.10+)
-python -m venv .venv
-.venv\Scripts\activate     # Windows
-# source .venv/bin/activate  # Linux/macOS
+# 1. Clone repository
+git clone https://github.com/A-Little-Hat/rgssm.git
+cd rgssm
 
-# 2. Install PyTorch with CUDA
-pip install torch --index-url https://download.pytorch.org/whl/cu121
+# 2. Install dependencies (100% Pure PyTorch — zero C++ build dependencies)
+pip install -r requirements.txt
+pip install -e .
 
-# 3. Install CUDA dependencies (requires GPU)
-pip install causal-conv1d --no-build-isolation
-pip install mamba-ssm --no-build-isolation
-
-# 4. Install RGSSM and remaining dependencies
-pip install -e ".[dev]"
-
-# 5. Verify installation
+# 3. Verify installation
 python scripts/sanity_check.py
 ```
 

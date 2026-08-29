@@ -17,11 +17,8 @@ dependencies = [
     # Core deep learning
     "torch>=2.1.0",
 
-    # State space models
-    # NOTE: mamba-ssm and causal-conv1d require CUDA and must be installed
-    # with --no-build-isolation. See requirements.txt for install instructions.
-    # "causal-conv1d>=1.2.0",
-    # "mamba-ssm>=1.2.0",
+    # State space models:
+    # 100% Pure PyTorch Selective Scan implementation (zero compiled C++/CUDA build requirements)
 
     # AMR parsing and evaluation
     "penman>=1.2.0",
@@ -44,15 +41,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-cuda = [
-    "causal-conv1d>=1.2.0",
-    "mamba-ssm>=1.2.0",
-]
 wandb = [
     "wandb>=0.15",
-]
-baselines = [
-    "torch-geometric>=2.4",
 ]
 dev = [
     "pytest>=7.4",
@@ -61,7 +51,7 @@ dev = [
     "mypy>=1.5",
 ]
 all = [
-    "rgssm[cuda,wandb,baselines,dev]",
+    "rgssm[wandb,dev]",
 ]
 
 [tool.setuptools.packages.find]

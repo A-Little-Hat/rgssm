@@ -24,27 +24,8 @@ from rgssm.utils import get_logger
 log = get_logger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# Mamba CUDA Availability Check
-# ---------------------------------------------------------------------------
-
-_MAMBA_AVAILABLE: Optional[bool] = None
-
-
-def is_mamba_available() -> bool:
-    """Check if the official mamba-ssm package is available with CUDA support."""
-    global _MAMBA_AVAILABLE
-    if _MAMBA_AVAILABLE is None:
-        try:
-            import mamba_ssm  # noqa: F401
-            _MAMBA_AVAILABLE = torch.cuda.is_available()
-        except ImportError:
-            _MAMBA_AVAILABLE = False
-    return _MAMBA_AVAILABLE
-
-
 # ===========================================================================
-# Selective State-Space Scan Primitives
+# Selective State-Space Scan Primitives (Pure PyTorch)
 # ===========================================================================
 
 class SelectiveScanFn:
@@ -227,7 +208,7 @@ class PureTorchMambaBlock(nn.Module):
 
 
 class BidirectionalMambaBlock(nn.Module):
-    """Bidirectional Mamba block combining forward and backward scans."""
+    """Bidirectional Mamba block combining forward and backward pure-PyTorch selective scans."""
 
     def __init__(
         self,
@@ -235,25 +216,12 @@ class BidirectionalMambaBlock(nn.Module):
         d_state: int = 16,
         d_conv: int = 4,
         expand: int = 2,
-        use_cuda_mamba: bool = False,
+        **kwargs: Any,
     ) -> None:
         super().__init__()
         self.d_model = d_model
-        self.use_cuda_mamba = use_cuda_mamba and is_mamba_available()
-
-        if self.use_cuda_mamba:
-            try:
-                from mamba_ssm import Mamba
-                self.fwd_block = Mamba(d_model=d_model, d_state=d_state, d_conv=d_conv, expand=expand)
-                self.bwd_block = Mamba(d_model=d_model, d_state=d_state, d_conv=d_conv, expand=expand)
-                log.info("Using compiled mamba-ssm CUDA kernels")
-            except ImportError:
-                self.use_cuda_mamba = False
-
-        if not self.use_cuda_mamba:
-            self.fwd_block = PureTorchMambaBlock(d_model=d_model, d_state=d_state, d_conv=d_conv, expand=expand)
-            self.bwd_block = PureTorchMambaBlock(d_model=d_model, d_state=d_state, d_conv=d_conv, expand=expand)
-
+        self.fwd_block = PureTorchMambaBlock(d_model=d_model, d_state=d_state, d_conv=d_conv, expand=expand)
+        self.bwd_block = PureTorchMambaBlock(d_model=d_model, d_state=d_state, d_conv=d_conv, expand=expand)
         self.merge = nn.Linear(d_model * 2, d_model)
         self.norm = nn.LayerNorm(d_model)
 
@@ -263,18 +231,12 @@ class BidirectionalMambaBlock(nn.Module):
         reentrancy_bias: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
         # Forward scan
-        if not self.use_cuda_mamba:
-            out_fwd = self.fwd_block(x, reentrancy_bias=reentrancy_bias)
-        else:
-            out_fwd = self.fwd_block(x)
+        out_fwd = self.fwd_block(x, reentrancy_bias=reentrancy_bias)
 
         # Backward scan (reverse sequence, scan, reverse back)
         x_rev = torch.flip(x, dims=[1])
-        if not self.use_cuda_mamba:
-            bias_rev = torch.flip(reentrancy_bias, dims=[1]) if reentrancy_bias is not None else None
-            out_bwd_rev = self.bwd_block(x_rev, reentrancy_bias=bias_rev)
-        else:
-            out_bwd_rev = self.bwd_block(x_rev)
+        bias_rev = torch.flip(reentrancy_bias, dims=[1]) if reentrancy_bias is not None else None
+        out_bwd_rev = self.bwd_block(x_rev, reentrancy_bias=bias_rev)
         out_bwd = torch.flip(out_bwd_rev, dims=[1])
 
         # Concatenate and project back to d_model with residual
@@ -294,7 +256,7 @@ class StackedBidirectionalMamba(nn.Module):
         d_conv: int = 4,
         expand: int = 2,
         dropout: float = 0.1,
-        use_cuda_mamba: bool = False,
+        **kwargs: Any,
     ) -> None:
         super().__init__()
         self.layers = nn.ModuleList([
@@ -303,7 +265,6 @@ class StackedBidirectionalMamba(nn.Module):
                 d_state=d_state,
                 d_conv=d_conv,
                 expand=expand,
-                use_cuda_mamba=use_cuda_mamba,
             )
             for _ in range(n_layers)
         ])
@@ -539,7 +500,7 @@ class RGSSMBackbone(nn.Module):
         pooling_heads: int = 4,
         num_relations: int = 128,
         bias_hidden: int = 64,
-        use_cuda_mamba: bool = False,
+        **kwargs: Any,
     ) -> None:
         super().__init__()
         self.d_model = d_model
@@ -554,7 +515,6 @@ class RGSSMBackbone(nn.Module):
             d_conv=d_conv,
             expand=expand,
             dropout=dropout,
-            use_cuda_mamba=use_cuda_mamba,
         )
 
         if self.stage in ("B", "C"):
@@ -565,7 +525,6 @@ class RGSSMBackbone(nn.Module):
                 d_conv=d_conv,
                 expand=expand,
                 dropout=dropout,
-                use_cuda_mamba=use_cuda_mamba,
             )
             self.pooling = build_pooling(pooling_method, d_model, pooling_heads)
 
@@ -678,7 +637,6 @@ def build_rgssm(
     pooling_method: str = "attention",
     num_relations: int = 128,
     num_classes: int = 10,
-    use_cuda_mamba: bool = False,
     **kwargs: Any,
 ) -> RGSSM:
     """Factory function for building complete RGSSM models."""
@@ -693,7 +651,6 @@ def build_rgssm(
         stage=stage,
         pooling_method=pooling_method,
         num_relations=num_relations,
-        use_cuda_mamba=use_cuda_mamba,
     )
 
     if task == "denoising":

@@ -115,29 +115,11 @@ def get_device(prefer_cuda: bool = True) -> torch.device:
         )
     elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
         device = torch.device("mps")
-        log.info("[yellow]Using MPS (Apple Silicon)[/yellow] — mamba-ssm CUDA kernels unavailable")
+        log.info("[yellow]Using MPS (Apple Silicon)[/yellow]")
     else:
         device = torch.device("cpu")
-        log.info("[yellow]Using CPU[/yellow] — mamba-ssm CUDA kernels unavailable")
+        log.info("[yellow]Using CPU[/yellow]")
     return device
-
-
-def check_mamba_available() -> bool:
-    """Check whether mamba-ssm is importable and its CUDA extension works."""
-    try:
-        import mamba_ssm  # noqa: F401
-        log.info(f"[green]mamba-ssm available[/green]: version {mamba_ssm.__version__}")
-        return True
-    except ImportError:
-        log.warning(
-            "[red]mamba-ssm not installed[/red]. "
-            "Install with: pip install causal-conv1d --no-build-isolation && "
-            "pip install mamba-ssm --no-build-isolation"
-        )
-        return False
-    except Exception as e:
-        log.warning(f"[red]mamba-ssm import failed[/red]: {e}")
-        return False
 
 
 def check_penman_available() -> bool:
@@ -172,7 +154,7 @@ def print_environment_summary() -> Dict[str, Any]:
         "cuda_available": torch.cuda.is_available(),
         "cuda_version": torch.version.cuda if torch.cuda.is_available() else None,
         "gpu_name": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
-        "mamba_available": check_mamba_available(),
+        "ssm_engine": "Pure-PyTorch Selective Scan (Zero CUDA C++ Dependency)",
         "penman_available": check_penman_available(),
     }
 

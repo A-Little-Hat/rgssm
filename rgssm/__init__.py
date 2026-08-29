@@ -22,7 +22,6 @@ from rgssm.models import (
     RGSSMBackbone,
     RGSSM,
     build_rgssm,
-    is_mamba_available,
 )
 
 # Data Structures & Pipeline
@@ -108,7 +107,6 @@ from rgssm.utils import (
     get_logger,
     ExperimentTracker,
     get_device,
-    check_mamba_available,
     check_penman_available,
     seed_everything,
     print_environment_summary,
