@@ -18,16 +18,17 @@ from pathlib import Path
 import pytest
 import torch
 
-from rgssm.data.pipeline import SAMPLE_AMR_GRAPHS, load_sample_graphs
-from rgssm.data.pipeline import (
+from rgssm.data import (
+    AMRDataset,
+    ConceptVocab,
     MASK_IDX,
     PAD_IDX,
-    UNK_IDX,
-    ConceptVocab,
     RelationVocab,
+    SAMPLE_AMR_GRAPHS,
+    UNK_IDX,
     apply_denoising_corruption,
     collate_amr_batch,
-    AMRDataset,
+    load_sample_graphs,
 )
 
 
@@ -244,7 +245,7 @@ class TestMetricTracker:
     """Tests for metric tracking."""
 
     def test_basic_average(self):
-        from rgssm.training.trainer import MetricTracker
+        from rgssm.training import MetricTracker
 
         tracker = MetricTracker()
         tracker.update({"loss": 2.0})
@@ -254,7 +255,7 @@ class TestMetricTracker:
         assert abs(result["loss"] - 3.0) < 1e-6
 
     def test_weighted_average(self):
-        from rgssm.training.trainer import MetricTracker
+        from rgssm.training import MetricTracker
 
         tracker = MetricTracker()
         tracker.update({"loss": 1.0}, n=3)
@@ -265,7 +266,7 @@ class TestMetricTracker:
         assert abs(result["loss"] - 1.75) < 1e-6
 
     def test_reset(self):
-        from rgssm.training.trainer import MetricTracker
+        from rgssm.training import MetricTracker
 
         tracker = MetricTracker()
         tracker.update({"loss": 5.0})
@@ -274,7 +275,7 @@ class TestMetricTracker:
         assert len(result) == 0
 
     def test_multiple_metrics(self):
-        from rgssm.training.trainer import MetricTracker
+        from rgssm.training import MetricTracker
 
         tracker = MetricTracker()
         tracker.update({"loss": 1.0, "accuracy": 0.5})
@@ -290,7 +291,7 @@ class TestMetricTracker:
 @pytest.fixture
 def small_setup(sample_graphs):
     """Build a minimal training setup for testing."""
-    from rgssm.models.backbone import build_rgssm
+    from rgssm.models import build_rgssm
 
     concept_vocab = ConceptVocab.from_graphs(sample_graphs)
     relation_vocab = RelationVocab.from_graphs(sample_graphs)
@@ -318,7 +319,7 @@ class TestTrainer:
 
     def test_single_train_step(self, small_setup):
         """A single training step runs without error."""
-        from rgssm.training.trainer import build_optimizer, train_step
+        from rgssm.training import build_optimizer, train_step
 
         model, dataset, concept_vocab, relation_vocab = small_setup
 
@@ -344,7 +345,7 @@ class TestTrainer:
 
     def test_loss_decreases(self, small_setup):
         """Loss should decrease over multiple steps."""
-        from rgssm.training.trainer import build_optimizer, train_step
+        from rgssm.training import build_optimizer, train_step
 
         model, dataset, concept_vocab, relation_vocab = small_setup
 
@@ -377,7 +378,7 @@ class TestTrainer:
 
     def test_checkpoint_roundtrip(self, small_setup):
         """Save and load checkpoint produces identical model state."""
-        from rgssm.training.trainer import RGSSMTrainer
+        from rgssm.training import RGSSMTrainer
 
         model, dataset, concept_vocab, relation_vocab = small_setup
 
@@ -425,7 +426,7 @@ class TestTrainer:
 
     def test_build_optimizer(self, small_setup):
         """Optimizer construction works and has parameter groups."""
-        from rgssm.training.trainer import build_optimizer
+        from rgssm.training import build_optimizer
 
         model = small_setup[0]
         optimizer = build_optimizer(model, lr=1e-3, weight_decay=0.01)
@@ -433,7 +434,7 @@ class TestTrainer:
 
     def test_build_scheduler(self, small_setup):
         """Scheduler construction and warmup behavior."""
-        from rgssm.training.trainer import build_optimizer, build_scheduler
+        from rgssm.training import build_optimizer, build_scheduler
 
         model = small_setup[0]
         optimizer = build_optimizer(model, lr=1e-3)
@@ -459,7 +460,7 @@ class TestMixedPrecisionAMP:
 
     def test_amp_train_step_fp16(self, small_setup):
         """train_step runs under AMP FP16 with GradScaler."""
-        from rgssm.training.trainer import build_optimizer, train_step
+        from rgssm.training import build_optimizer, train_step
 
         model, dataset, concept_vocab, relation_vocab = small_setup
         samples = [dataset[0], dataset[1]]
@@ -493,7 +494,7 @@ class TestMixedPrecisionAMP:
 
     def test_amp_train_step_bf16(self, small_setup):
         """train_step runs under AMP BF16."""
-        from rgssm.training.trainer import build_optimizer, train_step
+        from rgssm.training import build_optimizer, train_step
 
         model, dataset, concept_vocab, relation_vocab = small_setup
         samples = [dataset[0], dataset[1]]
@@ -525,7 +526,7 @@ class TestMixedPrecisionAMP:
 
     def test_amp_eval_step(self, small_setup):
         """eval_step runs under AMP autocast."""
-        from rgssm.training.trainer import eval_step
+        from rgssm.training import eval_step
 
         model, dataset, concept_vocab, relation_vocab = small_setup
         samples = [dataset[0], dataset[1]]
@@ -551,7 +552,7 @@ class TestMixedPrecisionAMP:
 
     def test_trainer_with_amp(self, small_setup, tmp_path):
         """RGSSMTrainer runs with AMP enabled."""
-        from rgssm.training.trainer import RGSSMTrainer
+        from rgssm.training import RGSSMTrainer
 
         model, dataset, concept_vocab, relation_vocab = small_setup
 

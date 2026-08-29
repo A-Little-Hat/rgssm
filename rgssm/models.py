@@ -1,0 +1,708 @@
+"""
+Neural network models and architecture components for RGSSM.
+
+Includes:
+  - Selective state-space scan primitives (pure PyTorch & compiled CUDA fallback)
+  - Bidirectional Mamba scanning blocks and multi-layer stacks
+  - Sparse reentrancy bias injection module
+  - Cross-traversal pooling mechanisms (Attention, Mean, Max)
+  - Task readout heads (Denoising, Graph/Node Classification)
+  - RGSSMBackbone encoder (Stages A, B, C) and top-level model wrapper
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any, Dict, List, Optional, Tuple
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from rgssm.utils import get_logger
+
+log = get_logger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Mamba CUDA Availability Check
+# ---------------------------------------------------------------------------
+
+_MAMBA_AVAILABLE: Optional[bool] = None
+
+
+def is_mamba_available() -> bool:
+    """Check if the official mamba-ssm package is available with CUDA support."""
+    global _MAMBA_AVAILABLE
+    if _MAMBA_AVAILABLE is None:
+        try:
+            import mamba_ssm  # noqa: F401
+            _MAMBA_AVAILABLE = torch.cuda.is_available()
+        except ImportError:
+            _MAMBA_AVAILABLE = False
+    return _MAMBA_AVAILABLE
+
+
+# ===========================================================================
+# Selective State-Space Scan Primitives
+# ===========================================================================
+
+class SelectiveScanFn:
+    """Pure-PyTorch implementation of the selective state-space scan.
+
+    Implements the discrete-time state-space recurrence:
+        h_t = exp(Δ_t · A) · h_{t-1} + Δ_t · B_t · x_t
+        y_t = C_t · h_t + D · x_t
+    """
+
+    @staticmethod
+    def forward(
+        u: torch.Tensor,        # (B, L, D) — input sequence
+        delta: torch.Tensor,    # (B, L, D) — input-dependent step sizes
+        A: torch.Tensor,        # (D, N) — state transition matrix
+        B: torch.Tensor,        # (B, L, N) — input projection
+        C: torch.Tensor,        # (B, L, N) — output projection
+        D: Optional[torch.Tensor] = None,  # (D,) — skip connection
+        delta_bias: Optional[torch.Tensor] = None,  # (D,) — bias for delta
+        delta_softplus: bool = True,
+    ) -> torch.Tensor:
+        """Run the selective scan sequentially along sequence dimension L."""
+        B_size, L, D_dim = u.shape
+        N_dim = A.shape[1]
+
+        if delta_bias is not None:
+            delta = delta + delta_bias.unsqueeze(0).unsqueeze(0)
+        if delta_softplus:
+            delta = F.softplus(delta)
+
+        # Discretize A: exp(Δ · A) -> (B, L, D, N)
+        delta_A = torch.exp(delta.unsqueeze(-1) * A.unsqueeze(0).unsqueeze(0))
+
+        # Discretize B: (Δ · u) ⊗ B -> (B, L, D, N)
+        delta_u = delta * u
+        delta_B_u = delta_u.unsqueeze(-1) * B.unsqueeze(2)
+
+        # Sequential scan over sequence length L
+        h = torch.zeros(B_size, D_dim, N_dim, device=u.device, dtype=u.dtype)
+        y_list = []
+
+        for t in range(L):
+            h = delta_A[:, t] * h + delta_B_u[:, t]
+            y_t = torch.einsum("bdn,bn->bd", h, C[:, t])
+            y_list.append(y_t)
+
+        y = torch.stack(y_list, dim=1)
+
+        if D is not None:
+            y = y + u * D.unsqueeze(0).unsqueeze(0)
+
+        return y
+
+    def __call__(
+        self,
+        u: torch.Tensor,
+        A: torch.Tensor,
+        B: torch.Tensor,
+        C: torch.Tensor,
+        delta: torch.Tensor,
+        D: Optional[torch.Tensor] = None,
+        delta_bias: Optional[torch.Tensor] = None,
+        delta_softplus: bool = True,
+    ) -> torch.Tensor:
+        return self.forward(
+            u=u,
+            delta=delta,
+            A=A,
+            B=B,
+            C=C,
+            D=D,
+            delta_bias=delta_bias,
+            delta_softplus=delta_softplus,
+        )
+
+
+class PureTorchMambaBlock(nn.Module):
+    """Pure-PyTorch implementation of the Mamba block with reentrancy bias support."""
+
+    def __init__(
+        self,
+        d_model: int = 768,
+        d_state: int = 16,
+        d_conv: int = 4,
+        expand: int = 2,
+        dt_rank: Optional[int] = None,
+        dt_min: float = 0.001,
+        dt_max: float = 0.1,
+        dt_init: str = "random",
+        dt_scale: float = 1.0,
+        bias: bool = False,
+        conv_bias: bool = True,
+    ) -> None:
+        super().__init__()
+        self.d_model = d_model
+        self.d_state = d_state
+        self.d_conv = d_conv
+        self.expand = expand
+        self.d_inner = int(expand * d_model)
+        self.dt_rank = math.ceil(d_model / 16) if dt_rank is None else dt_rank
+
+        # In-projection: x -> (z, x_proj)
+        self.in_proj = nn.Linear(d_model, self.d_inner * 2, bias=bias)
+
+        # 1D Depthwise Convolution
+        self.conv1d = nn.Conv1d(
+            in_channels=self.d_inner,
+            out_channels=self.d_inner,
+            kernel_size=d_conv,
+            bias=conv_bias,
+            groups=self.d_inner,
+            padding=d_conv - 1,
+        )
+
+        # SSM parameter projections
+        self.x_proj = nn.Linear(self.d_inner, self.dt_rank + self.d_state * 2, bias=False)
+        self.dt_proj = nn.Linear(self.dt_rank, self.d_inner, bias=True)
+
+        # Initialize dt_proj bias
+        dt = torch.exp(
+            torch.rand(self.d_inner) * (math.log(dt_max) - math.log(dt_min))
+            + math.log(dt_min)
+        ).clamp(min=1e-4)
+        inv_dt = dt + torch.log(-torch.expm1(-dt))
+        with torch.no_grad():
+            self.dt_proj.bias.copy_(inv_dt)
+
+        # S4D real initialization for A: -0.5, -1.5, -2.5, ...
+        A = torch.arange(1, self.d_state + 1, dtype=torch.float32).repeat(self.d_inner, 1)
+        self.A_log = nn.Parameter(torch.log(A))
+        self.D = nn.Parameter(torch.ones(self.d_inner))
+        self.out_proj = nn.Linear(self.d_inner, d_model, bias=bias)
+
+    def forward(
+        self,
+        x: torch.Tensor,
+        reentrancy_bias: Optional[torch.Tensor] = None,
+        bias: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        if reentrancy_bias is None and bias is not None:
+            reentrancy_bias = bias
+        B, L, _ = x.shape
+
+        # In-projection -> (x_proj, z)
+        xz = self.in_proj(x)
+        x_proj, z = xz.chunk(2, dim=-1)
+
+        # 1D Convolution with causal padding truncation
+        x_conv = self.conv1d(x_proj.transpose(1, 2))[:, :, :L].transpose(1, 2)
+        x_act = F.silu(x_conv)
+
+        # SSM projections: (dt_rank + 2 * d_state)
+        ssm_params = self.x_proj(x_act)
+        dt_input, B_ssm, C_ssm = torch.split(
+            ssm_params, [self.dt_rank, self.d_state, self.d_state], dim=-1
+        )
+
+        dt = self.dt_proj(dt_input)
+
+        # Reentrancy step-size bias injection
+        if reentrancy_bias is not None:
+            dt = dt + reentrancy_bias
+
+        # Run selective scan
+        A = -torch.exp(self.A_log.float())
+        y = SelectiveScanFn.forward(
+            u=x_act,
+            delta=dt,
+            A=A,
+            B=B_ssm,
+            C=C_ssm,
+            D=self.D,
+            delta_softplus=True,
+        )
+
+        # Multiplicative gating with z branch + out-projection
+        y = y * F.silu(z)
+        out = self.out_proj(y)
+        return out
+
+
+class BidirectionalMambaBlock(nn.Module):
+    """Bidirectional Mamba block combining forward and backward scans."""
+
+    def __init__(
+        self,
+        d_model: int = 768,
+        d_state: int = 16,
+        d_conv: int = 4,
+        expand: int = 2,
+        use_cuda_mamba: bool = False,
+    ) -> None:
+        super().__init__()
+        self.d_model = d_model
+        self.use_cuda_mamba = use_cuda_mamba and is_mamba_available()
+
+        if self.use_cuda_mamba:
+            try:
+                from mamba_ssm import Mamba
+                self.fwd_block = Mamba(d_model=d_model, d_state=d_state, d_conv=d_conv, expand=expand)
+                self.bwd_block = Mamba(d_model=d_model, d_state=d_state, d_conv=d_conv, expand=expand)
+                log.info("Using compiled mamba-ssm CUDA kernels")
+            except ImportError:
+                self.use_cuda_mamba = False
+
+        if not self.use_cuda_mamba:
+            self.fwd_block = PureTorchMambaBlock(d_model=d_model, d_state=d_state, d_conv=d_conv, expand=expand)
+            self.bwd_block = PureTorchMambaBlock(d_model=d_model, d_state=d_state, d_conv=d_conv, expand=expand)
+
+        self.merge = nn.Linear(d_model * 2, d_model)
+        self.norm = nn.LayerNorm(d_model)
+
+    def forward(
+        self,
+        x: torch.Tensor,
+        reentrancy_bias: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        # Forward scan
+        if not self.use_cuda_mamba:
+            out_fwd = self.fwd_block(x, reentrancy_bias=reentrancy_bias)
+        else:
+            out_fwd = self.fwd_block(x)
+
+        # Backward scan (reverse sequence, scan, reverse back)
+        x_rev = torch.flip(x, dims=[1])
+        if not self.use_cuda_mamba:
+            bias_rev = torch.flip(reentrancy_bias, dims=[1]) if reentrancy_bias is not None else None
+            out_bwd_rev = self.bwd_block(x_rev, reentrancy_bias=bias_rev)
+        else:
+            out_bwd_rev = self.bwd_block(x_rev)
+        out_bwd = torch.flip(out_bwd_rev, dims=[1])
+
+        # Concatenate and project back to d_model with residual
+        merged = self.merge(torch.cat([out_fwd, out_bwd], dim=-1))
+        out = self.norm(x + merged)
+        return out
+
+
+class StackedBidirectionalMamba(nn.Module):
+    """Stack of N bidirectional Mamba layers."""
+
+    def __init__(
+        self,
+        d_model: int = 768,
+        n_layers: int = 6,
+        d_state: int = 16,
+        d_conv: int = 4,
+        expand: int = 2,
+        dropout: float = 0.1,
+        use_cuda_mamba: bool = False,
+    ) -> None:
+        super().__init__()
+        self.layers = nn.ModuleList([
+            BidirectionalMambaBlock(
+                d_model=d_model,
+                d_state=d_state,
+                d_conv=d_conv,
+                expand=expand,
+                use_cuda_mamba=use_cuda_mamba,
+            )
+            for _ in range(n_layers)
+        ])
+        self.dropout = nn.Dropout(dropout)
+        self.norm = nn.LayerNorm(d_model)
+
+    def forward(
+        self,
+        x: torch.Tensor,
+        reentrancy_bias: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        for layer in self.layers:
+            x = layer(x, reentrancy_bias=reentrancy_bias)
+            x = self.dropout(x)
+        return self.norm(x)
+
+
+# ===========================================================================
+# Sub-Modules: Reentrancy Bias, Pooling, and Readout Heads
+# ===========================================================================
+
+class ReentrancyBiasModule(nn.Module):
+    """Sparse reentrancy step-size bias projection module."""
+
+    def __init__(
+        self,
+        d_inner: int,
+        d_hidden: int = 64,
+        num_relations: int = 128,
+        relation_embed_dim: int = 32,
+        max_hops: int = 50,
+        use_hop_count: bool = True,
+        use_relation_labels: bool = True,
+    ) -> None:
+        super().__init__()
+        self.d_inner = d_inner
+        self.use_hop_count = use_hop_count
+        self.use_relation_labels = use_relation_labels
+
+        input_dim = 1
+        if use_relation_labels:
+            self.relation_embed = nn.Embedding(num_relations, relation_embed_dim, padding_idx=0)
+            input_dim += relation_embed_dim
+        if use_hop_count:
+            self.hop_embed = nn.Embedding(max_hops + 1, 16)
+            input_dim += 16
+
+        self.mlp = nn.Sequential(
+            nn.Linear(input_dim, d_hidden),
+            nn.GELU(),
+            nn.Linear(d_hidden, d_inner),
+        )
+
+    def forward(
+        self,
+        num_alternates: torch.Tensor,
+        relation_indices: Optional[torch.Tensor] = None,
+        hop_counts: Optional[torch.Tensor] = None,
+        reentrant_mask: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        features = [num_alternates.float().unsqueeze(-1)]
+        if self.use_relation_labels and relation_indices is not None:
+            features.append(self.relation_embed(relation_indices))
+        if self.use_hop_count and hop_counts is not None:
+            features.append(self.hop_embed(hop_counts.clamp(min=0)))
+
+        feat = torch.cat(features, dim=-1)
+        bias = self.mlp(feat)
+
+        if reentrant_mask is not None:
+            bias = bias * reentrant_mask.unsqueeze(-1).float()
+        return bias
+
+
+class AttentionPooling(nn.Module):
+    """Multi-head attention pooling over dual traversal representations."""
+
+    def __init__(self, d_model: int, n_heads: int = 4) -> None:
+        super().__init__()
+        self.d_model = d_model
+        self.n_heads = n_heads
+        assert d_model % n_heads == 0, "d_model must be divisible by n_heads"
+        self.head_dim = d_model // n_heads
+
+        self.query = nn.Linear(d_model, d_model, bias=False)
+        self.key = nn.Linear(d_model, d_model, bias=False)
+        self.value = nn.Linear(d_model, d_model, bias=False)
+        self.out_proj = nn.Linear(d_model, d_model, bias=False)
+        self.norm = nn.LayerNorm(d_model)
+
+    def forward(self, rep_a: torch.Tensor, rep_b: torch.Tensor) -> torch.Tensor:
+        B, N, D = rep_a.shape
+        stacked = torch.stack([rep_a, rep_b], dim=2)  # (B, N, 2, D)
+
+        query = self.query(stacked.mean(dim=2)).view(B, N, self.n_heads, self.head_dim).transpose(1, 2)
+        keys = self.key(stacked.view(B * N, 2, D)).view(B, N, 2, self.n_heads, self.head_dim).permute(0, 3, 1, 2, 4)
+        values = self.value(stacked.view(B * N, 2, D)).view(B, N, 2, self.n_heads, self.head_dim).permute(0, 3, 1, 2, 4)
+
+        scores = torch.matmul(query.unsqueeze(3), keys.transpose(-1, -2)) / math.sqrt(self.head_dim)
+        weights = F.softmax(scores, dim=-1)
+
+        pooled = torch.matmul(weights, values).squeeze(3).transpose(1, 2).contiguous().view(B, N, D)
+        output = self.out_proj(pooled)
+        return self.norm(output + stacked.mean(dim=2))
+
+
+class MeanPooling(nn.Module):
+    """Mean pooling over dual representations."""
+
+    def __init__(self, d_model: int) -> None:
+        super().__init__()
+        self.norm = nn.LayerNorm(d_model)
+
+    def forward(self, rep_a: torch.Tensor, rep_b: torch.Tensor) -> torch.Tensor:
+        return self.norm((rep_a + rep_b) / 2.0)
+
+
+class MaxPooling(nn.Module):
+    """Element-wise max pooling over dual representations."""
+
+    def __init__(self, d_model: int) -> None:
+        super().__init__()
+        self.norm = nn.LayerNorm(d_model)
+
+    def forward(self, rep_a: torch.Tensor, rep_b: torch.Tensor) -> torch.Tensor:
+        return self.norm(torch.max(rep_a, rep_b))
+
+
+def build_pooling(method: str, d_model: int, n_heads: int = 4) -> nn.Module:
+    """Factory function for cross-traversal pooling."""
+    if method == "attention":
+        return AttentionPooling(d_model, n_heads)
+    elif method == "mean":
+        return MeanPooling(d_model)
+    elif method == "max":
+        return MaxPooling(d_model)
+    else:
+        raise ValueError(f"Unknown pooling method: {method!r}")
+
+
+class GraphClassificationHead(nn.Module):
+    """Readout head for graph-level classification."""
+
+    def __init__(self, d_model: int, num_classes: int, dropout: float = 0.1) -> None:
+        super().__init__()
+        self.pool = nn.Sequential(
+            nn.Linear(d_model, d_model),
+            nn.GELU(),
+            nn.Dropout(dropout),
+        )
+        self.classifier = nn.Linear(d_model, num_classes)
+
+    def forward(
+        self,
+        node_reps: torch.Tensor,
+        padding_mask: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        if padding_mask is not None:
+            mask = padding_mask.unsqueeze(-1).float()
+            pooled = (node_reps * mask).sum(dim=1) / mask.sum(dim=1).clamp(min=1)
+        else:
+            pooled = node_reps.mean(dim=1)
+        return self.classifier(self.pool(pooled))
+
+
+class NodeClassificationHead(nn.Module):
+    """Readout head for node-level classification."""
+
+    def __init__(self, d_model: int, num_classes: int, dropout: float = 0.1) -> None:
+        super().__init__()
+        self.head = nn.Sequential(
+            nn.Linear(d_model, d_model),
+            nn.GELU(),
+            nn.Dropout(dropout),
+            nn.Linear(d_model, num_classes),
+        )
+
+    def forward(self, node_reps: torch.Tensor) -> torch.Tensor:
+        return self.head(node_reps)
+
+
+class DenoisingHead(nn.Module):
+    """Readout head for masked concept denoising pretraining."""
+
+    def __init__(self, d_model: int, vocab_size: int, dropout: float = 0.1) -> None:
+        super().__init__()
+        self.head = nn.Sequential(
+            nn.Linear(d_model, d_model),
+            nn.GELU(),
+            nn.Dropout(dropout),
+            nn.Linear(d_model, vocab_size),
+        )
+
+    def forward(self, node_reps: torch.Tensor) -> torch.Tensor:
+        return self.head(node_reps)
+
+
+# ===========================================================================
+# Embeddings & Unified RGSSM Backbone
+# ===========================================================================
+
+class NodeEmbedding(nn.Module):
+    """Embeds concept token IDs and adds learned positional encodings."""
+
+    def __init__(self, vocab_size: int, d_model: int, max_nodes: int = 512) -> None:
+        super().__init__()
+        self.concept_embed = nn.Embedding(vocab_size, d_model, padding_idx=0)
+        self.pos_embed = nn.Embedding(max_nodes, d_model)
+        self.norm = nn.LayerNorm(d_model)
+
+    def forward(self, concept_ids: torch.Tensor) -> torch.Tensor:
+        B, N = concept_ids.shape
+        positions = torch.arange(N, device=concept_ids.device).unsqueeze(0).expand(B, -1)
+        emb = self.concept_embed(concept_ids) + self.pos_embed(positions)
+        return self.norm(emb)
+
+
+class RGSSMBackbone(nn.Module):
+    """Unified RGSSM Backbone supporting Stages A, B, and C."""
+
+    def __init__(
+        self,
+        d_model: int = 768,
+        n_layers: int = 6,
+        d_state: int = 16,
+        d_conv: int = 4,
+        expand: int = 2,
+        dropout: float = 0.1,
+        vocab_size: int = 10000,
+        max_nodes: int = 512,
+        stage: str = "A",
+        pooling_method: str = "attention",
+        pooling_heads: int = 4,
+        num_relations: int = 128,
+        bias_hidden: int = 64,
+        use_cuda_mamba: bool = False,
+    ) -> None:
+        super().__init__()
+        self.d_model = d_model
+        self.stage = stage.upper()
+        assert self.stage in ("A", "B", "C"), f"Stage must be 'A', 'B', or 'C', got {stage!r}"
+
+        self.embedding = NodeEmbedding(vocab_size, d_model, max_nodes)
+        self.mamba_a = StackedBidirectionalMamba(
+            d_model=d_model,
+            n_layers=n_layers,
+            d_state=d_state,
+            d_conv=d_conv,
+            expand=expand,
+            dropout=dropout,
+            use_cuda_mamba=use_cuda_mamba,
+        )
+
+        if self.stage in ("B", "C"):
+            self.mamba_b = StackedBidirectionalMamba(
+                d_model=d_model,
+                n_layers=n_layers,
+                d_state=d_state,
+                d_conv=d_conv,
+                expand=expand,
+                dropout=dropout,
+                use_cuda_mamba=use_cuda_mamba,
+            )
+            self.pooling = build_pooling(pooling_method, d_model, pooling_heads)
+
+        if self.stage == "C":
+            d_inner = int(expand * d_model)
+            self.bias_module = ReentrancyBiasModule(
+                d_inner=d_inner,
+                d_hidden=bias_hidden,
+                num_relations=num_relations,
+            )
+
+    def num_parameters(self) -> int:
+        return sum(p.numel() for p in self.parameters() if p.requires_grad)
+
+    def _gather_sequence(self, node_emb: torch.Tensor, traversal_indices: torch.Tensor) -> torch.Tensor:
+        B, N, D = node_emb.shape
+        L = traversal_indices.shape[1]
+        idx_exp = traversal_indices.unsqueeze(-1).expand(-1, -1, D)
+        return torch.gather(node_emb, 1, idx_exp)
+
+    @staticmethod
+    def _scatter_sequence(
+        seq_reps: torch.Tensor,
+        traversal_indices: torch.Tensor,
+        num_nodes: int,
+    ) -> torch.Tensor:
+        B, L, D = seq_reps.shape
+        out = torch.zeros(B, num_nodes, D, device=seq_reps.device, dtype=seq_reps.dtype)
+        idx_exp = traversal_indices.unsqueeze(-1).expand(-1, -1, D)
+        out.scatter_add_(1, idx_exp, seq_reps)
+
+        counts = torch.zeros(B, num_nodes, 1, device=seq_reps.device, dtype=seq_reps.dtype)
+        ones = torch.ones(B, L, 1, device=seq_reps.device, dtype=seq_reps.dtype)
+        counts.scatter_add_(1, traversal_indices.unsqueeze(-1), ones)
+        return out / counts.clamp(min=1.0)
+
+    def forward(
+        self,
+        concept_ids: torch.Tensor,
+        order_a_indices: torch.Tensor,
+        order_b_indices: Optional[torch.Tensor] = None,
+        reentrant_mask: Optional[torch.Tensor] = None,
+        bias_num_alternates: Optional[torch.Tensor] = None,
+        bias_relation_indices: Optional[torch.Tensor] = None,
+        bias_hop_counts: Optional[torch.Tensor] = None,
+        padding_mask: Optional[torch.Tensor] = None,
+        **kwargs: Any,
+    ) -> torch.Tensor:
+        B, N = concept_ids.shape
+        node_emb = self.embedding(concept_ids)
+
+        # Order A scan
+        seq_a = self._gather_sequence(node_emb, order_a_indices)
+        reps_a = self.mamba_a(seq_a)
+        node_reps_a = self._scatter_sequence(reps_a, order_a_indices, N)
+
+        if self.stage == "A" or order_b_indices is None:
+            return node_reps_a
+
+        # Order B scan
+        seq_b = self._gather_sequence(node_emb, order_b_indices)
+        reentrancy_bias = None
+        if self.stage == "C" and bias_num_alternates is not None:
+            node_bias = self.bias_module(
+                num_alternates=bias_num_alternates,
+                relation_indices=bias_relation_indices,
+                hop_counts=bias_hop_counts,
+                reentrant_mask=reentrant_mask,
+            )
+            reentrancy_bias = self._gather_sequence(node_bias, order_b_indices)
+
+        reps_b = self.mamba_b(seq_b, reentrancy_bias=reentrancy_bias)
+        node_reps_b = self._scatter_sequence(reps_b, order_b_indices, N)
+
+        # Cross-traversal pooling
+        node_reps = self.pooling(node_reps_a, node_reps_b)
+        return node_reps
+
+
+class RGSSM(nn.Module):
+    """Complete RGSSM model combining backbone and task readout head."""
+
+    def __init__(self, backbone: RGSSMBackbone, task_head: nn.Module) -> None:
+        super().__init__()
+        self.backbone = backbone
+        self.task_head = task_head
+
+    def forward(self, **kwargs: Any) -> torch.Tensor:
+        padding_mask = kwargs.get("padding_mask")
+        node_reps = self.backbone(**kwargs)
+
+        if hasattr(self.task_head, "forward"):
+            try:
+                return self.task_head(node_reps, padding_mask=padding_mask)
+            except TypeError:
+                return self.task_head(node_reps)
+        return self.task_head(node_reps)
+
+
+def build_rgssm(
+    stage: str = "A",
+    task: str = "denoising",
+    vocab_size: int = 10000,
+    d_model: int = 768,
+    n_layers: int = 6,
+    d_state: int = 16,
+    d_conv: int = 4,
+    expand: int = 2,
+    dropout: float = 0.1,
+    pooling_method: str = "attention",
+    num_relations: int = 128,
+    num_classes: int = 10,
+    use_cuda_mamba: bool = False,
+    **kwargs: Any,
+) -> RGSSM:
+    """Factory function for building complete RGSSM models."""
+    backbone = RGSSMBackbone(
+        d_model=d_model,
+        n_layers=n_layers,
+        d_state=d_state,
+        d_conv=d_conv,
+        expand=expand,
+        dropout=dropout,
+        vocab_size=vocab_size,
+        stage=stage,
+        pooling_method=pooling_method,
+        num_relations=num_relations,
+        use_cuda_mamba=use_cuda_mamba,
+    )
+
+    if task == "denoising":
+        head = DenoisingHead(d_model, vocab_size, dropout=dropout)
+    elif task == "graph_classification":
+        head = GraphClassificationHead(d_model, num_classes, dropout=dropout)
+    elif task == "node_classification":
+        head = NodeClassificationHead(d_model, num_classes, dropout=dropout)
+    else:
+        raise ValueError(f"Unknown task: {task!r}")
+
+    return RGSSM(backbone, head)

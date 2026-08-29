@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import pytest
 import torch
+import torch.nn.functional as F
 
 
 # ── Fixtures ────────────────────────────────────────────────────────────────
@@ -43,7 +44,7 @@ class TestSelectiveScan:
     """Tests for the pure-PyTorch selective scan."""
 
     def test_output_shape(self, batch_params):
-        from rgssm.models.scan import SelectiveScanFn
+        from rgssm.models import SelectiveScanFn
 
         B, L, D, N = 2, 8, 64, 4
         scan = SelectiveScanFn()
@@ -60,7 +61,7 @@ class TestSelectiveScan:
 
     def test_no_nan(self):
         """Output should not contain NaN values."""
-        from rgssm.models.scan import SelectiveScanFn
+        from rgssm.models import SelectiveScanFn
 
         scan = SelectiveScanFn()
         B, L, D, N = 2, 8, 32, 4
@@ -75,7 +76,7 @@ class TestSelectiveScan:
 
     def test_gradients_flow(self):
         """Gradients should flow through the scan."""
-        from rgssm.models.scan import SelectiveScanFn
+        from rgssm.models import SelectiveScanFn
 
         scan = SelectiveScanFn()
         B, L, D, N = 1, 4, 16, 2
@@ -99,7 +100,7 @@ class TestPureTorchMambaBlock:
     """Tests for the pure-PyTorch Mamba block."""
 
     def test_forward_shape(self, batch_params):
-        from rgssm.models.scan import PureTorchMambaBlock
+        from rgssm.models import PureTorchMambaBlock
 
         B = batch_params["batch_size"]
         L = batch_params["num_nodes"]
@@ -116,7 +117,7 @@ class TestPureTorchMambaBlock:
 
     def test_with_bias(self, batch_params):
         """Forward pass with reentrancy bias injected."""
-        from rgssm.models.scan import PureTorchMambaBlock
+        from rgssm.models import PureTorchMambaBlock
 
         B, L, D = 2, 8, batch_params["d_model"]
         d_inner = D * batch_params["expand"]
@@ -132,7 +133,7 @@ class TestPureTorchMambaBlock:
 
     def test_residual_connection(self, batch_params):
         """Output should differ from input (residual + transformation)."""
-        from rgssm.models.scan import PureTorchMambaBlock
+        from rgssm.models import PureTorchMambaBlock
 
         D = batch_params["d_model"]
         block = PureTorchMambaBlock(d_model=D, d_state=4, d_conv=4, expand=2)
@@ -149,7 +150,7 @@ class TestBidirectionalMamba:
     """Tests for the bidirectional scan block."""
 
     def test_forward_shape(self, batch_params):
-        from rgssm.models.scan import BidirectionalMambaBlock
+        from rgssm.models import BidirectionalMambaBlock
 
         B, L, D = 2, 8, batch_params["d_model"]
         block = BidirectionalMambaBlock(
@@ -162,7 +163,7 @@ class TestBidirectionalMamba:
 
     def test_backward_pass(self, batch_params):
         """Gradients should flow through the bidirectional block."""
-        from rgssm.models.scan import BidirectionalMambaBlock
+        from rgssm.models import BidirectionalMambaBlock
 
         D = batch_params["d_model"]
         block = BidirectionalMambaBlock(
@@ -182,7 +183,7 @@ class TestStackedMamba:
     """Tests for the stacked (multi-layer) bidirectional Mamba."""
 
     def test_multi_layer(self, batch_params):
-        from rgssm.models.scan import StackedBidirectionalMamba
+        from rgssm.models import StackedBidirectionalMamba
 
         B, L, D = 2, 8, batch_params["d_model"]
         stack = StackedBidirectionalMamba(
@@ -201,7 +202,7 @@ class TestPooling:
     """Tests for cross-traversal pooling."""
 
     def test_attention_pooling_shape(self):
-        from rgssm.models.components import AttentionPooling
+        from rgssm.models import AttentionPooling
 
         B, N, D = 2, 8, 64
         pool = AttentionPooling(D, n_heads=4)
@@ -212,7 +213,7 @@ class TestPooling:
         assert out.shape == (B, N, D)
 
     def test_mean_pooling(self):
-        from rgssm.models.components import MeanPooling
+        from rgssm.models import MeanPooling
 
         B, N, D = 2, 8, 64
         pool = MeanPooling(D)
@@ -224,7 +225,7 @@ class TestPooling:
 
     def test_identical_inputs_similar_output(self):
         """When A and B are identical, pooled should be close to the input."""
-        from rgssm.models.components import MeanPooling
+        from rgssm.models import MeanPooling
 
         B, N, D = 1, 4, 64
         pool = MeanPooling(D)
@@ -235,7 +236,7 @@ class TestPooling:
         assert out.shape == (B, N, D)
 
     def test_build_pooling_factory(self):
-        from rgssm.models.components import build_pooling
+        from rgssm.models import build_pooling
 
         for method in ["attention", "mean", "max"]:
             pool = build_pooling(method, d_model=64, n_heads=4)
@@ -248,7 +249,7 @@ class TestReentrancyBias:
     """Tests for the sparse reentrancy bias module."""
 
     def test_output_shape(self):
-        from rgssm.models.components import ReentrancyBiasModule
+        from rgssm.models import ReentrancyBiasModule
 
         B, N = 2, 8
         d_inner = 128
@@ -265,7 +266,7 @@ class TestReentrancyBias:
 
     def test_sparse_output(self):
         """Bias should be zero for non-reentrant nodes."""
-        from rgssm.models.components import ReentrancyBiasModule
+        from rgssm.models import ReentrancyBiasModule
 
         B, N = 1, 4
         d_inner = 32
@@ -323,7 +324,7 @@ class TestRGSSMBackbone:
 
     def test_stage_a_forward(self, model_params, dummy_inputs):
         """Stage A: single-order scan."""
-        from rgssm.models.backbone import RGSSMBackbone
+        from rgssm.models import RGSSMBackbone
 
         model = RGSSMBackbone(stage="A", **model_params)
         out = model(
@@ -335,7 +336,7 @@ class TestRGSSMBackbone:
 
     def test_stage_b_forward(self, model_params, dummy_inputs):
         """Stage B: dual-order scan + pooling."""
-        from rgssm.models.backbone import RGSSMBackbone
+        from rgssm.models import RGSSMBackbone
 
         model = RGSSMBackbone(stage="B", **model_params)
         out = model(
@@ -348,7 +349,7 @@ class TestRGSSMBackbone:
 
     def test_stage_c_forward(self, model_params, dummy_inputs):
         """Stage C: dual-order + pooling + reentrancy bias."""
-        from rgssm.models.backbone import RGSSMBackbone
+        from rgssm.models import RGSSMBackbone
 
         model = RGSSMBackbone(stage="C", **model_params)
         out = model(**dummy_inputs)
@@ -357,7 +358,7 @@ class TestRGSSMBackbone:
 
     def test_gradient_flow_stage_a(self, model_params, dummy_inputs):
         """Gradients flow through Stage A backbone."""
-        from rgssm.models.backbone import RGSSMBackbone
+        from rgssm.models import RGSSMBackbone
 
         model = RGSSMBackbone(stage="A", **model_params)
         out = model(
@@ -373,7 +374,7 @@ class TestRGSSMBackbone:
 
     def test_gradient_flow_stage_c(self, model_params, dummy_inputs):
         """Gradients flow through the full Stage C backbone."""
-        from rgssm.models.backbone import RGSSMBackbone
+        from rgssm.models import RGSSMBackbone
 
         model = RGSSMBackbone(stage="C", **model_params)
         out = model(**dummy_inputs)
@@ -385,7 +386,7 @@ class TestRGSSMBackbone:
 
     def test_build_rgssm_factory(self, model_params):
         """Factory function builds complete RGSSM models."""
-        from rgssm.models.backbone import build_rgssm
+        from rgssm.models import build_rgssm
 
         for stage in ["A", "B", "C"]:
             model = build_rgssm(
@@ -397,7 +398,7 @@ class TestRGSSMBackbone:
 
     def test_scatter_sequence_mean_reduction(self):
         """_scatter_sequence computes exact mean reduction when nodes appear multiple times."""
-        from rgssm.models.backbone import RGSSMBackbone
+        from rgssm.models import RGSSMBackbone
 
         B, L, D, N = 1, 4, 8, 3
         # Indices: node 0 appears at step 0 and step 2, node 1 at step 1, node 2 at step 3

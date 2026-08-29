@@ -1,7 +1,5 @@
 """
-Evaluation package for RGSSM: benchmarks, profiling, and ablation study harness.
-
-Consolidates benchmark bucketing, model evaluation, and efficiency profiling.
+Evaluation suite for RGSSM: bucketed benchmarks, ablation studies, and efficiency profiling.
 """
 
 from __future__ import annotations
@@ -17,59 +15,50 @@ import penman
 import torch
 import torch.nn as nn
 from penman import Graph as PenmanGraph
-from penman.models.noop import NoOpModel
 from torch.utils.data import DataLoader
 
-from rgssm.data.pipeline import (
+from rgssm.data import (
+    AMRDataset,
+    AMRGraph,
     ConceptVocab,
     RelationVocab,
     apply_denoising_corruption,
     collate_amr_batch,
 )
-from rgssm.data.pipeline import AMRDataset
-from rgssm.data.graph import AMRGraph
-from rgssm.utils.utils import get_logger
+from rgssm.utils import get_logger
 
 log = get_logger(__name__)
 
 
 # ===========================================================================
-# AMR Bucketed Benchmark Construction (Architecture Phase 6)
+# AMR Bucketed Benchmark Construction (Stage 6)
 # ===========================================================================
 
 class ReentrancyBucket(str, Enum):
-    ZERO = "reentrancy_0"       # 0 reentrant nodes (pure trees)
-    SINGLE = "reentrancy_1"     # exactly 1 reentrant node
-    DOUBLE = "reentrancy_2"     # exactly 2 reentrant nodes
-    MULTI = "reentrancy_3plus"  # 3 or more reentrant nodes
+    ZERO = "reentrancy_0"
+    SINGLE = "reentrancy_1"
+    DOUBLE = "reentrancy_2"
+    MULTI = "reentrancy_3plus"
 
 
 class DependencyBucket(str, Enum):
-    SHORT = "dep_short"    # max diameter <= 5 hops
-    MEDIUM = "dep_medium"  # max diameter 6-15 hops
-    LONG = "dep_long"      # max diameter >= 16 hops
+    SHORT = "dep_short"
+    MEDIUM = "dep_medium"
+    LONG = "dep_long"
 
 
 def compute_max_dependency_length(graph: AMRGraph) -> int:
-    """Compute maximum shortest path length (graph diameter / max hop distance) in the graph."""
-    if graph.num_nodes <= 1:
+    """Compute maximum shortest path length (diameter) in the graph."""
+    if graph.num_nodes <= 1 or graph.nx_graph is None:
         return 0
-    if graph.nx_graph is None:
-        return 0
-
     undirected = graph.nx_graph.to_undirected()
     try:
-        # If disconnected, take max over connected components
         lengths = []
         for component in nx.connected_components(undirected):
             subgraph = undirected.subgraph(component)
-            if len(subgraph) > 1:
-                lengths.append(nx.diameter(subgraph))
-            else:
-                lengths.append(0)
+            lengths.append(nx.diameter(subgraph) if len(subgraph) > 1 else 0)
         return max(lengths) if lengths else 0
     except Exception:
-        # Fallback: max distance from root
         dists = [graph.distance_from_root(var) or 0 for var in graph.nodes]
         return max(dists) if dists else 0
 
@@ -98,7 +87,7 @@ def classify_dependency(graph: AMRGraph) -> DependencyBucket:
 
 @dataclass
 class BenchmarkBucket:
-    """A collection of graphs categorized into a specific benchmark bucket."""
+    """Collection of graphs categorized into a specific benchmark bucket."""
     name: str
     graphs: List[AMRGraph] = field(default_factory=list)
     reentrancy_bucket: Optional[ReentrancyBucket] = None
@@ -126,13 +115,12 @@ class BenchmarkBucket:
 
 @dataclass
 class BucketedBenchmark:
-    """Container for multi-axis AMR evaluation splits."""
+    """Multi-axis AMR evaluation splits container."""
     all_graphs: List[AMRGraph]
     by_reentrancy: Dict[ReentrancyBucket, BenchmarkBucket] = field(default_factory=dict)
     by_dependency: Dict[DependencyBucket, BenchmarkBucket] = field(default_factory=dict)
 
     def get_bucket(self, name: str) -> Optional[BenchmarkBucket]:
-        """Get a bucket by its string name."""
         for b in self.by_reentrancy.values():
             if b.name == name or b.reentrancy_bucket == name:
                 return b
@@ -154,38 +142,23 @@ class BucketedBenchmark:
 
 
 def build_bucketed_benchmark(graphs: List[AMRGraph]) -> BucketedBenchmark:
-    """Construct a bucketed benchmark from a list of AMR graphs."""
-    reentrancy_buckets: Dict[ReentrancyBucket, BenchmarkBucket] = {
-        rb: BenchmarkBucket(name=rb.value, reentrancy_bucket=rb)
-        for rb in ReentrancyBucket
-    }
-    dependency_buckets: Dict[DependencyBucket, BenchmarkBucket] = {
-        db: BenchmarkBucket(name=db.value, dependency_bucket=db)
-        for db in DependencyBucket
-    }
+    """Partition graphs into multi-axis evaluation buckets."""
+    reentrancy_buckets = {rb: BenchmarkBucket(name=rb.value, reentrancy_bucket=rb) for rb in ReentrancyBucket}
+    dependency_buckets = {db: BenchmarkBucket(name=db.value, dependency_bucket=db) for db in DependencyBucket}
 
     for g in graphs:
-        r_bucket = classify_reentrancy(g)
-        d_bucket = classify_dependency(g)
+        reentrancy_buckets[classify_reentrancy(g)].graphs.append(g)
+        dependency_buckets[classify_dependency(g)].graphs.append(g)
 
-        reentrancy_buckets[r_bucket].graphs.append(g)
-        dependency_buckets[d_bucket].graphs.append(g)
-
-    bench = BucketedBenchmark(
+    return BucketedBenchmark(
         all_graphs=graphs,
         by_reentrancy=reentrancy_buckets,
         by_dependency=dependency_buckets,
     )
 
-    log.info(
-        f"Built BucketedBenchmark with {len(graphs)} graphs across "
-        f"{len(reentrancy_buckets)} reentrancy buckets and {len(dependency_buckets)} dependency buckets."
-    )
-    return bench
-
 
 # ===========================================================================
-# Comprehensive evaluation and ablation study pipeline (Phase 8)
+# Multi-Model Ablation Study Pipeline (Stage 8)
 # ===========================================================================
 
 @dataclass
@@ -219,35 +192,26 @@ class AblationStudyReport:
         return None
 
     def to_markdown_table(self, metric: str = "accuracy") -> str:
-        """Format results as a markdown comparison table."""
         models = sorted(list({r.model_name for r in self.results}))
         buckets = sorted(list({r.bucket_name for r in self.results}))
 
-        lines = []
-        header = "| Bucket | " + " | ".join(models) + " |"
-        sep = "| --- | " + " | ".join(["---"] * len(models)) + " |"
-        lines.append(header)
-        lines.append(sep)
-
+        lines = [
+            "| Bucket | " + " | ".join(models) + " |",
+            "| --- | " + " | ".join(["---"] * len(models)) + " |",
+        ]
         for bucket in buckets:
             row = [bucket]
             for model in models:
                 res = self.get_result(model, bucket)
-                if res is not None:
-                    val = getattr(res, metric, 0.0)
-                    row.append(f"{val:.4f}")
-                else:
-                    row.append("N/A")
+                row.append(f"{getattr(res, metric, 0.0):.4f}" if res is not None else "N/A")
             lines.append("| " + " | ".join(row) + " |")
 
         return "\n".join(lines)
 
     def analyze_reentrancy_gain(self) -> Dict[str, Any]:
-        """Compute relative gain of Stage C over Stage B across reentrancy tiers."""
         gain_zero = self._calc_diff("Stage_C", "Stage_B", "reentrancy_0")
         gain_single = self._calc_diff("Stage_C", "Stage_B", "reentrancy_1")
         gain_multi = self._calc_diff("Stage_C", "Stage_B", "reentrancy_3plus")
-
         return {
             "stage_c_delta_reentrancy_0": gain_zero,
             "stage_c_delta_reentrancy_1": gain_single,
@@ -258,9 +222,7 @@ class AblationStudyReport:
     def _calc_diff(self, model_a: str, model_b: str, bucket: str) -> Optional[float]:
         ra = self.get_result(model_a, bucket)
         rb = self.get_result(model_b, bucket)
-        if ra and rb:
-            return round(ra.accuracy - rb.accuracy, 4)
-        return None
+        return round(ra.accuracy - rb.accuracy, 4) if (ra and rb) else None
 
 
 @torch.no_grad()
@@ -272,8 +234,8 @@ def evaluate_model_on_dataset(
     batch_size: int = 16,
     device: Optional[torch.device] = None,
 ) -> Dict[str, float]:
-    """Evaluate a model on a dataset, computing loss and accuracy."""
-    from rgssm.training.trainer import eval_step, MetricTracker
+    """Evaluate a model on a dataset."""
+    from rgssm.training import MetricTracker, eval_step
 
     if len(dataset) == 0:
         return {"loss": 0.0, "accuracy": 0.0}
@@ -285,14 +247,9 @@ def evaluate_model_on_dataset(
     def collate_fn(samples):
         return collate_amr_batch(samples, concept_vocab, relation_vocab)
 
-    loader = DataLoader(
-        dataset,
-        batch_size=batch_size,
-        shuffle=False,
-        collate_fn=collate_fn,
-    )
-
+    loader = DataLoader(dataset, batch_size=batch_size, shuffle=False, collate_fn=collate_fn)
     tracker = MetricTracker()
+
     for batch in loader:
         corrupted, corruption_mask = apply_denoising_corruption(
             batch["concept_ids"],
@@ -317,16 +274,13 @@ def evaluate_model_on_benchmark(
     model_name: str = "model",
     batch_size: int = 16,
 ) -> List[EvaluationResult]:
-    """Evaluate a single model across all buckets of a benchmark."""
+    """Evaluate a single model across all benchmark buckets."""
     results = []
-
-    # Evaluate across reentrancy buckets
-    for r_type, bucket in benchmark.by_reentrancy.items():
+    for bucket in list(benchmark.by_reentrancy.values()) + list(benchmark.by_dependency.values()):
         if bucket.num_graphs > 0:
-            dataset = bucket.to_dataset()
             metrics = evaluate_model_on_dataset(
                 model=model,
-                dataset=dataset,
+                dataset=bucket.to_dataset(),
                 concept_vocab=concept_vocab,
                 relation_vocab=relation_vocab,
                 batch_size=batch_size,
@@ -340,28 +294,6 @@ def evaluate_model_on_benchmark(
                     accuracy=metrics["accuracy"],
                 )
             )
-
-    # Evaluate across dependency length buckets
-    for d_type, bucket in benchmark.by_dependency.items():
-        if bucket.num_graphs > 0:
-            dataset = bucket.to_dataset()
-            metrics = evaluate_model_on_dataset(
-                model=model,
-                dataset=dataset,
-                concept_vocab=concept_vocab,
-                relation_vocab=relation_vocab,
-                batch_size=batch_size,
-            )
-            results.append(
-                EvaluationResult(
-                    model_name=model_name,
-                    bucket_name=bucket.name,
-                    num_samples=bucket.num_graphs,
-                    loss=metrics["loss"],
-                    accuracy=metrics["accuracy"],
-                )
-            )
-
     return results
 
 
@@ -372,25 +304,25 @@ def run_full_ablation_study(
     relation_vocab: RelationVocab,
     batch_size: int = 16,
 ) -> AblationStudyReport:
-    """Run evaluation for all given models across all benchmark buckets."""
+    """Run full ablation evaluation for multiple models across all buckets."""
     all_results = []
     for model_name, model in models.items():
         log.info(f"Evaluating {model_name} on benchmark...")
-        model_results = evaluate_model_on_benchmark(
-            model=model,
-            benchmark=benchmark,
-            concept_vocab=concept_vocab,
-            relation_vocab=relation_vocab,
-            model_name=model_name,
-            batch_size=batch_size,
+        all_results.extend(
+            evaluate_model_on_benchmark(
+                model=model,
+                benchmark=benchmark,
+                concept_vocab=concept_vocab,
+                relation_vocab=relation_vocab,
+                model_name=model_name,
+                batch_size=batch_size,
+            )
         )
-        all_results.extend(model_results)
-
     return AblationStudyReport(results=all_results)
 
 
 # ===========================================================================
-# Efficiency profiling and scaling curves (Architecture Phase 7)
+# Efficiency Profiling & Scaling Sweep (Stage 7)
 # ===========================================================================
 
 @dataclass
@@ -417,26 +349,16 @@ def generate_synthetic_amr_graph(
     reentrancy_ratio: float = 0.2,
     root_concept: str = "root-01",
 ) -> AMRGraph:
-    """Generate a synthetic AMRGraph with a specified node count and reentrancy degree.
-
-    Creates a connected rooted graph with tree edges plus random cross-branch
-    reentrant edges.
-    """
+    """Generate a synthetic AMRGraph with specified size and reentrancy."""
     assert num_nodes >= 1, "num_nodes must be >= 1"
+    triples = [("v0", ":instance", root_concept)]
 
-    triples = []
-    # Root node
-    triples.append(("v0", ":instance", root_concept))
-
-    # Build a spanning tree
     for i in range(1, num_nodes):
         var = f"v{i}"
-        parent_idx = max(0, int(i * 0.5))  # binary-ish tree
-        parent_var = f"v{parent_idx}"
+        parent_var = f"v{max(0, int(i * 0.5))}"
         triples.append((var, ":instance", f"concept-{i:03d}"))
         triples.append((parent_var, f":ARG{i % 4}", var))
 
-    # Add reentrancy edges (multiple parents for a subset of nodes)
     num_reentrant = int(num_nodes * reentrancy_ratio)
     for k in range(num_reentrant):
         target_idx = (k * 2 + 1) % num_nodes
@@ -451,30 +373,17 @@ def generate_synthetic_amr_graph(
 
 
 def concatenate_amr_graphs(graphs: List[AMRGraph], doc_root_concept: str = "document") -> AMRGraph:
-    """Concatenate multiple AMR graphs into a single multi-sentence document graph.
-
-    Serves as the interim proxy for document-level scale evaluation in Phase 7.
-    """
+    """Concatenate multiple AMR graphs into a document graph."""
     triples = [("doc_root", ":instance", doc_root_concept)]
-    var_offset = 0
-
     for g_idx, g in enumerate(graphs):
-        var_map = {}
+        var_map = {var: f"g{g_idx}_{var}" for var in g.nodes}
         for var, node in g.nodes.items():
-            new_var = f"g{g_idx}_{var}"
-            var_map[var] = new_var
-            triples.append((new_var, ":instance", node.concept))
-
-        # Root of this sentence attached to doc_root
-        sub_root = var_map[g.root]
-        triples.append(("doc_root", f":snt{g_idx + 1}", sub_root))
-
-        # Re-add internal edges
+            triples.append((var_map[var], ":instance", node.concept))
+        triples.append(("doc_root", f":snt{g_idx + 1}", var_map[g.root]))
         for var, node in g.nodes.items():
-            src_var = var_map[var]
             for child_var, role in node.children:
                 if child_var in var_map:
-                    triples.append((src_var, role, var_map[child_var]))
+                    triples.append((var_map[var], role, var_map[child_var]))
 
     pg = PenmanGraph(triples=triples, top="doc_root")
     return AMRGraph.from_penman_graph(pg)
@@ -488,14 +397,13 @@ def profile_forward_pass(
     num_runs: int = 20,
     model_name: str = "model",
 ) -> ProfileResult:
-    """Profile forward pass latency and peak memory."""
+    """Profile forward pass wall-clock latency and peak GPU memory."""
     model.eval()
     device = next(model.parameters()).device
-    batch_on_device = {k: v.to(device) for k, v in batch.items() if isinstance(v, torch.Tensor)}
+    batch_dev = {k: v.to(device) for k, v in batch.items() if isinstance(v, torch.Tensor)}
 
-    # Warmup
     for _ in range(warmup_runs):
-        _ = model(**batch_on_device)
+        _ = model(**batch_dev)
 
     is_cuda = device.type == "cuda"
     if is_cuda:
@@ -503,23 +411,21 @@ def profile_forward_pass(
         torch.cuda.synchronize(device)
 
     times_ms = []
-
     for _ in range(num_runs):
         gc.disable()
         if is_cuda:
             start_event = torch.cuda.Event(enable_timing=True)
             end_event = torch.cuda.Event(enable_timing=True)
             start_event.record()
-            _ = model(**batch_on_device)
+            _ = model(**batch_dev)
             end_event.record()
             torch.cuda.synchronize(device)
             elapsed = start_event.elapsed_time(end_event)
         else:
             t0 = time.perf_counter()
-            _ = model(**batch_on_device)
+            _ = model(**batch_dev)
             t1 = time.perf_counter()
-            elapsed = (t1 - t0) * 1000.0  # ms
-
+            elapsed = (t1 - t0) * 1000.0
         gc.enable()
         times_ms.append(elapsed)
 
@@ -527,10 +433,7 @@ def profile_forward_pass(
     variance = sum((t - mean_time) ** 2 for t in times_ms) / max(len(times_ms) - 1, 1)
     std_time = variance ** 0.5
 
-    peak_memory_mb = 0.0
-    if is_cuda:
-        peak_memory_mb = torch.cuda.max_memory_allocated(device) / (1024 * 1024)
-
+    peak_memory_mb = torch.cuda.max_memory_allocated(device) / (1024 * 1024) if is_cuda else 0.0
     n_nodes = batch["concept_ids"].shape[1]
 
     return ProfileResult(
@@ -551,22 +454,20 @@ def profile_model_scaling(
     warmup_runs: int = 3,
     num_runs: int = 10,
 ) -> List[ProfileResult]:
-    """Profile a model across an increasing series of graph sizes."""
     results = []
     for size in graph_sizes:
         synthetic_graph = generate_synthetic_amr_graph(num_nodes=size)
         dataset = AMRDataset([synthetic_graph])
         batch = collate_amr_batch([dataset[0]], concept_vocab, relation_vocab, max_nodes=size + 10)
-
-        res = profile_forward_pass(
-            model=model,
-            batch=batch,
-            warmup_runs=warmup_runs,
-            num_runs=num_runs,
-            model_name=model_name,
+        results.append(
+            profile_forward_pass(
+                model=model,
+                batch=batch,
+                warmup_runs=warmup_runs,
+                num_runs=num_runs,
+                model_name=model_name,
+            )
         )
-        results.append(res)
-
     return results
 
 
@@ -576,16 +477,14 @@ def compare_scaling_profiles(
     concept_vocab: ConceptVocab,
     relation_vocab: RelationVocab,
 ) -> Dict[str, List[ProfileResult]]:
-    """Compare multiple model architectures across graph sizes."""
     all_results = {}
     for name, model in models.items():
         log.info(f"Profiling scaling for {name} across sizes {graph_sizes}...")
-        results = profile_model_scaling(
+        all_results[name] = profile_model_scaling(
             model=model,
             graph_sizes=graph_sizes,
             concept_vocab=concept_vocab,
             relation_vocab=relation_vocab,
             model_name=name,
         )
-        all_results[name] = results
     return all_results

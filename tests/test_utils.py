@@ -5,7 +5,7 @@ from __future__ import annotations
 
 def test_config_load():
     """Default config loads and converts to dataclass."""
-    from rgssm.utils.utils import load_config, config_to_dataclass
+    from rgssm.utils import load_config, config_to_dataclass
 
     cfg = load_config("default")
     assert cfg.model.d_model == 768
@@ -18,7 +18,7 @@ def test_config_load():
 
 def test_config_overrides():
     """CLI-style overrides apply correctly."""
-    from rgssm.utils.utils import load_config
+    from rgssm.utils import load_config
 
     cfg = load_config("default", overrides=["model.d_model=256", "model.stage=C"])
     assert cfg.model.d_model == 256
@@ -27,7 +27,7 @@ def test_config_overrides():
 
 def test_logger():
     """Logger returns a named logger without errors."""
-    from rgssm.utils.utils import get_logger
+    from rgssm.utils import get_logger
 
     logger = get_logger("test")
     assert logger.name == "test"
@@ -37,7 +37,7 @@ def test_logger():
 def test_seed_everything():
     """Seeding produces deterministic torch tensors."""
     import torch
-    from rgssm.utils.utils import seed_everything
+    from rgssm.utils import seed_everything
 
     seed_everything(123)
     a = torch.randn(5)
@@ -50,7 +50,7 @@ def test_seed_everything():
 def test_get_device():
     """get_device returns a valid torch.device."""
     import torch
-    from rgssm.utils.utils import get_device
+    from rgssm.utils import get_device
 
     device = get_device()
     assert isinstance(device, torch.device)

@@ -1,0 +1,453 @@
+"""
+Training loop, metrics, AMP mixed-precision, and optimization utilities for RGSSM.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+from collections import defaultdict
+from contextlib import nullcontext
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from torch.optim import AdamW
+from torch.optim.lr_scheduler import LambdaLR
+from torch.utils.data import DataLoader
+
+from rgssm.data import (
+    AMRDataset,
+    ConceptVocab,
+    RelationVocab,
+    apply_denoising_corruption,
+    collate_amr_batch,
+)
+from rgssm.models import RGSSM, build_rgssm
+from rgssm.utils import ExperimentTracker, get_logger
+
+log = get_logger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Metric Tracking
+# ---------------------------------------------------------------------------
+
+class MetricTracker:
+    """Tracks running averages of training/evaluation metrics."""
+
+    def __init__(self) -> None:
+        self._sums: Dict[str, float] = defaultdict(float)
+        self._counts: Dict[str, int] = defaultdict(int)
+
+    def update(self, metrics: Dict[str, float], n: int = 1) -> None:
+        for key, value in metrics.items():
+            self._sums[key] += value * n
+            self._counts[key] += n
+
+    def compute(self) -> Dict[str, float]:
+        result = {}
+        for key in self._sums:
+            count = self._counts[key]
+            result[key] = self._sums[key] / count if count > 0 else 0.0
+        return result
+
+    def get(self, key: str) -> float:
+        count = self._counts.get(key, 0)
+        return self._sums[key] / count if count > 0 else 0.0
+
+    def reset(self) -> None:
+        self._sums.clear()
+        self._counts.clear()
+
+    def __repr__(self) -> str:
+        metrics = self.compute()
+        parts = [f"{k}={v:.4f}" for k, v in sorted(metrics.items())]
+        return f"MetricTracker({', '.join(parts)})"
+
+
+# ---------------------------------------------------------------------------
+# Optimizer & Scheduler
+# ---------------------------------------------------------------------------
+
+def build_optimizer(
+    model: nn.Module,
+    lr: float = 5e-4,
+    weight_decay: float = 0.01,
+    betas: Tuple[float, float] = (0.9, 0.999),
+    eps: float = 1e-8,
+) -> AdamW:
+    """Build AdamW optimizer with standard weight-decay exclusions."""
+    decay_params = []
+    no_decay_params = []
+    no_decay_names = ("bias", "norm", "LayerNorm", "Embedding", "pos_embed", "A_log", "D")
+
+    for name, param in model.named_parameters():
+        if not param.requires_grad:
+            continue
+        if any(nd in name for nd in no_decay_names) or param.ndim <= 1:
+            no_decay_params.append(param)
+        else:
+            decay_params.append(param)
+
+    param_groups = [
+        {"params": decay_params, "weight_decay": weight_decay},
+        {"params": no_decay_params, "weight_decay": 0.0},
+    ]
+    return AdamW(param_groups, lr=lr, betas=betas, eps=eps)
+
+
+def build_scheduler(
+    optimizer: AdamW,
+    scheduler_type: str = "cosine",
+    warmup_steps: int = 1000,
+    max_steps: int = 100_000,
+    min_lr_ratio: float = 0.0,
+) -> LambdaLR:
+    """Build learning rate scheduler with linear warmup."""
+    def lr_lambda(step: int) -> float:
+        if step < warmup_steps:
+            return float(step) / float(max(1, warmup_steps))
+        if scheduler_type == "constant":
+            return 1.0
+        elif scheduler_type == "cosine":
+            progress = float(step - warmup_steps) / float(max(1, max_steps - warmup_steps))
+            return min_lr_ratio + 0.5 * (1.0 - min_lr_ratio) * (1.0 + math.cos(math.pi * progress))
+        elif scheduler_type == "linear":
+            progress = float(step - warmup_steps) / float(max(1, max_steps - warmup_steps))
+            return max(min_lr_ratio, 1.0 - progress)
+        else:
+            raise ValueError(f"Unknown scheduler type: {scheduler_type!r}")
+
+    return LambdaLR(optimizer, lr_lambda)
+
+
+# ---------------------------------------------------------------------------
+# Single-Step Functions
+# ---------------------------------------------------------------------------
+
+def train_step(
+    model: nn.Module,
+    batch: Dict[str, torch.Tensor],
+    optimizer: AdamW,
+    grad_clip: float = 1.0,
+    scaler: Optional[torch.amp.GradScaler] = None,
+    use_amp: bool = False,
+    amp_dtype: torch.dtype = torch.float16,
+    step_idx: Optional[int] = None,
+    **kwargs: Any,
+) -> Dict[str, float]:
+    """Execute a single forward-backward-optimizer step with AMP support."""
+    model.train()
+    device = next(model.parameters()).device
+    batch_dev = {k: v.to(device) if isinstance(v, torch.Tensor) else v for k, v in batch.items()}
+
+    device_type = "cuda" if device.type == "cuda" else "cpu"
+    # CPU autocast only supports bfloat16 in PyTorch
+    effective_amp = use_amp and (device_type == "cuda" or amp_dtype == torch.bfloat16)
+    amp_context = (
+        torch.amp.autocast(device_type=device_type, dtype=amp_dtype)
+        if effective_amp
+        else nullcontext()
+    )
+
+    with amp_context:
+        logits = model(**batch_dev)
+        targets = batch_dev["target_ids"]
+        mask = batch_dev.get("corruption_mask")
+        if mask is None or mask.sum() == 0:
+            mask = batch_dev.get("padding_mask", torch.ones_like(targets, dtype=torch.bool))
+
+        loss = F.cross_entropy(logits[mask], targets[mask])
+
+    with torch.no_grad():
+        preds = logits.argmax(dim=-1)
+        correct = (preds[mask] == targets[mask]).float().sum()
+        total = mask.sum().float()
+        acc = (correct / total.clamp(min=1.0)).item()
+
+    optimizer.zero_grad()
+    if scaler is not None and use_amp and device_type == "cuda":
+        scaler.scale(loss).backward()
+        if grad_clip > 0:
+            scaler.unscale_(optimizer)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
+        scaler.step(optimizer)
+        scaler.update()
+    else:
+        loss.backward()
+        if grad_clip > 0:
+            torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
+        optimizer.step()
+
+    return {"loss": loss.item(), "accuracy": acc}
+
+
+@torch.no_grad()
+def eval_step(
+    model: nn.Module,
+    batch: Dict[str, torch.Tensor],
+    use_amp: bool = False,
+    amp_dtype: torch.dtype = torch.float16,
+    **kwargs: Any,
+) -> Dict[str, float]:
+    """Execute a single validation forward evaluation step."""
+    model.eval()
+    device = next(model.parameters()).device
+    batch_dev = {k: v.to(device) if isinstance(v, torch.Tensor) else v for k, v in batch.items()}
+
+    device_type = "cuda" if device.type == "cuda" else "cpu"
+    effective_amp = use_amp and (device_type == "cuda" or amp_dtype == torch.bfloat16)
+    amp_context = (
+        torch.amp.autocast(device_type=device_type, dtype=amp_dtype)
+        if effective_amp
+        else nullcontext()
+    )
+
+    with amp_context:
+        logits = model(**batch_dev)
+        targets = batch_dev["target_ids"]
+        mask = batch_dev.get("corruption_mask")
+        if mask is None or mask.sum() == 0:
+            mask = batch_dev.get("padding_mask", torch.ones_like(targets, dtype=torch.bool))
+        loss = F.cross_entropy(logits[mask], targets[mask])
+
+    preds = logits.argmax(dim=-1)
+    correct = (preds[mask] == targets[mask]).float().sum()
+    total = mask.sum().float()
+    acc = (correct / total.clamp(min=1.0)).item()
+
+    return {"loss": loss.item(), "accuracy": acc}
+
+
+# ---------------------------------------------------------------------------
+# Training Orchestrator
+# ---------------------------------------------------------------------------
+
+class RGSSMTrainer:
+    """Full-featured trainer for RGSSM pretraining."""
+
+    def __init__(
+        self,
+        model: nn.Module,
+        train_dataset: AMRDataset,
+        val_dataset: Optional[AMRDataset] = None,
+        concept_vocab: Optional[ConceptVocab] = None,
+        relation_vocab: Optional[RelationVocab] = None,
+        batch_size: int = 16,
+        lr: float = 5e-4,
+        weight_decay: float = 0.01,
+        scheduler_type: str = "cosine",
+        warmup_steps: int = 1000,
+        max_steps: int = 100_000,
+        grad_clip: float = 1.0,
+        accumulation_steps: int = 1,
+        eval_every: int = 1000,
+        save_every: int = 5000,
+        patience: int = 10,
+        checkpoint_dir: str = "./checkpoints",
+        tracker: Optional[ExperimentTracker] = None,
+        device: Optional[torch.device] = None,
+        num_workers: int = 0,
+        use_amp: bool = True,
+        amp_dtype: str = "fp16",
+        log_dir: Optional[str] = None,
+        **kwargs: Any,
+    ) -> None:
+        self.model = model
+        self.train_dataset = train_dataset
+        self.val_dataset = val_dataset
+        self.concept_vocab = concept_vocab
+        self.relation_vocab = relation_vocab
+        self.batch_size = batch_size
+        self.lr = lr
+        self.weight_decay = weight_decay
+        self.scheduler_type = scheduler_type
+        self.warmup_steps = warmup_steps
+        self.max_steps = max_steps
+        self.grad_clip = grad_clip
+        self.accumulation_steps = accumulation_steps
+        self.eval_every = eval_every
+        self.save_every = save_every
+        self.patience = patience
+        self.checkpoint_dir = Path(checkpoint_dir)
+        self.checkpoint_dir.mkdir(parents=True, exist_ok=True)
+        self.log_dir = log_dir
+        self.tracker = tracker
+        self.num_workers = num_workers
+
+        self.device = device or (
+            torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        )
+        self.model.to(self.device)
+
+        self.use_amp = use_amp and (self.device.type == "cuda")
+        self.amp_dtype = torch.bfloat16 if amp_dtype == "bf16" else torch.float16
+        self.scaler = torch.amp.GradScaler("cuda") if (self.use_amp and amp_dtype == "fp16") else None
+
+        self.optimizer = build_optimizer(model, lr=lr, weight_decay=weight_decay)
+        self.scheduler = build_scheduler(
+            self.optimizer,
+            scheduler_type=scheduler_type,
+            warmup_steps=warmup_steps,
+            max_steps=max_steps,
+        )
+
+        self.global_step = 0
+        self.best_val_loss = float("inf")
+        self.patience_counter = 0
+
+    def _make_loader(self, dataset: AMRDataset, shuffle: bool = True) -> DataLoader:
+        def collate_fn(samples):
+            return collate_amr_batch(samples, self.concept_vocab, self.relation_vocab)
+
+        return DataLoader(
+            dataset,
+            batch_size=self.batch_size,
+            shuffle=shuffle,
+            num_workers=self.num_workers,
+            collate_fn=collate_fn,
+            pin_memory=(self.device.type == "cuda"),
+        )
+
+    def train(self) -> Dict[str, Any]:
+        """Execute the full pretraining run."""
+        log.info(
+            f"Starting training: max_steps={self.max_steps}, batch_size={self.batch_size}, "
+            f"device={self.device}, AMP={self.use_amp} ({self.amp_dtype})"
+        )
+        train_loader = self._make_loader(self.train_dataset, shuffle=True)
+        train_iter = iter(train_loader)
+        tracker = MetricTracker()
+
+        while self.global_step < self.max_steps:
+            try:
+                batch = next(train_iter)
+            except StopIteration:
+                train_loader = self._make_loader(self.train_dataset, shuffle=True)
+                train_iter = iter(train_loader)
+                batch = next(train_iter)
+
+            corrupted, corruption_mask = apply_denoising_corruption(
+                batch["concept_ids"],
+                batch["padding_mask"],
+                mask_idx=self.concept_vocab.mask_idx if self.concept_vocab else 2,
+                vocab_size=len(self.concept_vocab) if self.concept_vocab else 100,
+            )
+            batch["concept_ids"] = corrupted
+            batch["corruption_mask"] = corruption_mask
+
+            metrics = train_step(
+                self.model,
+                batch,
+                self.optimizer,
+                grad_clip=self.grad_clip,
+                scaler=self.scaler,
+                use_amp=self.use_amp,
+                amp_dtype=self.amp_dtype,
+            )
+
+            scale_before = self.scaler.get_scale() if self.scaler else 1.0
+            if not (self.scaler and self.scaler.get_scale() < scale_before):
+                self.scheduler.step()
+
+            self.global_step += 1
+            tracker.update(metrics)
+
+            if self.tracker and self.global_step % 100 == 0:
+                current_lr = self.scheduler.get_last_lr()[0]
+                self.tracker.log(
+                    {"train/loss": metrics["loss"], "train/accuracy": metrics["accuracy"], "train/lr": current_lr},
+                    step=self.global_step,
+                )
+
+            if self.val_dataset is not None and self.global_step % self.eval_every == 0:
+                val_metrics = self.evaluate()
+                log.info(
+                    f"Step {self.global_step}/{self.max_steps} — "
+                    f"Train Loss: {tracker.get('loss'):.4f}, Train Acc: {tracker.get('accuracy'):.4f} | "
+                    f"Val Loss: {val_metrics['loss']:.4f}, Val Acc: {val_metrics['accuracy']:.4f}"
+                )
+                if self.tracker:
+                    self.tracker.log(
+                        {"val/loss": val_metrics["loss"], "val/accuracy": val_metrics["accuracy"]},
+                        step=self.global_step,
+                    )
+
+                if val_metrics["loss"] < self.best_val_loss:
+                    self.best_val_loss = val_metrics["loss"]
+                    self.patience_counter = 0
+                    self.save_checkpoint("best.pt")
+                else:
+                    self.patience_counter += 1
+                    if self.patience_counter >= self.patience:
+                        log.info(f"Early stopping triggered at step {self.global_step}")
+                        break
+                tracker.reset()
+
+            if self.global_step % self.save_every == 0:
+                self.save_checkpoint(f"step_{self.global_step}.pt")
+
+        self.save_checkpoint("final.pt")
+        return {
+            "global_step": self.global_step,
+            "best_val_loss": self.best_val_loss,
+            "loss": tracker.get("loss"),
+            "accuracy": tracker.get("accuracy"),
+        }
+
+    @torch.no_grad()
+    def evaluate(self) -> Dict[str, float]:
+        """Evaluate model on the validation dataset."""
+        if self.val_dataset is None:
+            return {}
+        val_loader = self._make_loader(self.val_dataset, shuffle=False)
+        tracker = MetricTracker()
+        for batch in val_loader:
+            corrupted, corruption_mask = apply_denoising_corruption(
+                batch["concept_ids"],
+                batch["padding_mask"],
+                mask_idx=self.concept_vocab.mask_idx if self.concept_vocab else 2,
+                vocab_size=len(self.concept_vocab) if self.concept_vocab else 100,
+            )
+            batch["concept_ids"] = corrupted
+            batch["corruption_mask"] = corruption_mask
+
+            metrics = eval_step(
+                self.model,
+                batch,
+                use_amp=self.use_amp,
+                amp_dtype=self.amp_dtype,
+            )
+            tracker.update(metrics, n=len(batch["concept_ids"]))
+        return tracker.compute()
+
+    def save_checkpoint(self, filename: str) -> Path:
+        """Save a checkpoint dictionary."""
+        path = self.checkpoint_dir / filename
+        checkpoint = {
+            "global_step": self.global_step,
+            "model_state_dict": self.model.state_dict(),
+            "optimizer_state_dict": self.optimizer.state_dict(),
+            "scheduler_state_dict": self.scheduler.state_dict(),
+            "best_val_loss": self.best_val_loss,
+        }
+        if self.scaler:
+            checkpoint["scaler_state_dict"] = self.scaler.state_dict()
+        torch.save(checkpoint, path)
+        log.info(f"Saved checkpoint: {path}")
+        return path
+
+    def load_checkpoint(self, path: str | Path) -> None:
+        """Load a checkpoint dictionary."""
+        checkpoint = torch.load(path, map_location=self.device)
+        self.model.load_state_dict(checkpoint["model_state_dict"])
+        self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
+        self.scheduler.load_state_dict(checkpoint["scheduler_state_dict"])
+        self.global_step = checkpoint.get("global_step", 0)
+        self.best_val_loss = checkpoint.get("best_val_loss", float("inf"))
+        if self.scaler and "scaler_state_dict" in checkpoint:
+            self.scaler.load_state_dict(checkpoint["scaler_state_dict"])
+        log.info(f"Loaded checkpoint: {path} (step {self.global_step})")

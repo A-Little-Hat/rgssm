@@ -1,12 +1,11 @@
 """
-Utility module for RGSSM.
+Utilities for RGSSM: configuration, logging, hardware detection, and reproducibility.
 
-Consolidates logging, device management, and configuration into a single module.
 Provides:
-  - Consistent, colourised logger via the `rich` library
-  - Thin wrapper for experiment-tracking backends (TensorBoard / W&B)
-  - Device detection, dependency checks, and reproducibility seeding
-  - Typed configuration dataclasses and YAML config loading via OmegaConf
+  - Structured console logger via rich
+  - Experiment tracker wrapper (TensorBoard / W&B)
+  - Hardware device selection and environment diagnostics
+  - Typed configuration dataclasses and YAML loading via OmegaConf
 """
 
 from __future__ import annotations
@@ -28,24 +27,19 @@ from rich.logging import RichHandler
 
 
 # ---------------------------------------------------------------------------
-# Standard Python logger
+# Logging Utilities
 # ---------------------------------------------------------------------------
 
 _CONFIGURED = False
 
 
 def get_logger(name: str = "rgssm", level: int = logging.INFO) -> logging.Logger:
-    """Return a named logger with rich console formatting.
-
-    Calling this multiple times with the same *name* returns the same logger.
-    The root ``rgssm`` logger is configured once on first call.
-    """
+    """Return a named logger with rich console formatting."""
     global _CONFIGURED
     logger = logging.getLogger(name)
 
     if not _CONFIGURED and name == "rgssm":
         logger.setLevel(level)
-        # Rich handler for colourised, readable console output
         handler = RichHandler(
             show_time=True,
             show_path=False,
@@ -61,22 +55,16 @@ def get_logger(name: str = "rgssm", level: int = logging.INFO) -> logging.Logger
     return logger
 
 
-# ---------------------------------------------------------------------------
-# Experiment tracker (thin wrapper)
-# ---------------------------------------------------------------------------
-
 class ExperimentTracker:
-    """Unified interface over TensorBoard and optional W&B.
+    """Unified interface over TensorBoard and optional W&B."""
 
-    Usage::
-
-        tracker = ExperimentTracker(backend="tensorboard", log_dir="./logs")
-        tracker.log({"loss": 0.42, "lr": 1e-4}, step=100)
-        tracker.close()
-    """
-
-    def __init__(self, backend: str = "tensorboard", log_dir: str = "./logs",
-                 project: str = "rgssm", **kwargs: Any) -> None:
+    def __init__(
+        self,
+        backend: str = "tensorboard",
+        log_dir: str = "./logs",
+        project: str = "rgssm",
+        **kwargs: Any,
+    ) -> None:
         self.backend = backend
         self._writer = None
 
@@ -90,13 +78,11 @@ class ExperimentTracker:
                 wandb.init(project=project, dir=log_dir, **kwargs)
                 self._writer = wandb
             except ImportError:
-                raise ImportError(
-                    "wandb is not installed. Install with: pip install wandb"
-                )
+                raise ImportError("wandb is not installed. Install with: pip install wandb")
         else:
             raise ValueError(f"Unknown tracking backend: {backend!r}")
 
-    def log(self, metrics: dict[str, float], step: int) -> None:
+    def log(self, metrics: Dict[str, float], step: int) -> None:
         """Log a dictionary of scalar metrics at the given step."""
         if self.backend == "tensorboard":
             for key, value in metrics.items():
@@ -113,17 +99,14 @@ class ExperimentTracker:
 
 
 # ---------------------------------------------------------------------------
-# Device helpers
+# Device & Hardware Diagnostics
 # ---------------------------------------------------------------------------
 
 log = get_logger(__name__)
 
 
 def get_device(prefer_cuda: bool = True) -> torch.device:
-    """Select the best available device.
-
-    Priority: CUDA > MPS (Apple Silicon) > CPU.
-    """
+    """Select the best available device (CUDA > MPS > CPU)."""
     if prefer_cuda and torch.cuda.is_available():
         device = torch.device("cuda")
         log.info(
@@ -168,10 +151,6 @@ def check_penman_available() -> bool:
         return False
 
 
-# ---------------------------------------------------------------------------
-# Reproducibility
-# ---------------------------------------------------------------------------
-
 def seed_everything(seed: int = 42) -> None:
     """Set random seeds for reproducibility across Python, NumPy, and PyTorch."""
     random.seed(seed)
@@ -179,27 +158,20 @@ def seed_everything(seed: int = 42) -> None:
     torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
-    # Deterministic algorithms (may reduce performance)
     torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark = False
     os.environ["PYTHONHASHSEED"] = str(seed)
     log.info(f"Random seed set to {seed}")
 
 
-# ---------------------------------------------------------------------------
-# Environment summary
-# ---------------------------------------------------------------------------
-
-def print_environment_summary() -> dict[str, Any]:
+def print_environment_summary() -> Dict[str, Any]:
     """Print and return a summary of the current environment."""
-    summary: dict[str, Any] = {
+    summary: Dict[str, Any] = {
         "python": sys.version.split()[0],
         "pytorch": torch.__version__,
         "cuda_available": torch.cuda.is_available(),
         "cuda_version": torch.version.cuda if torch.cuda.is_available() else None,
-        "gpu_name": (
-            torch.cuda.get_device_name(0) if torch.cuda.is_available() else None
-        ),
+        "gpu_name": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
         "mamba_available": check_mamba_available(),
         "penman_available": check_penman_available(),
     }
@@ -215,7 +187,7 @@ def print_environment_summary() -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# Dataclass mirrors of the YAML schema (for IDE autocompletion & type safety)
+# Configuration Dataclasses & Utilities
 # ---------------------------------------------------------------------------
 
 @dataclass
@@ -300,26 +272,14 @@ class RGSSMConfig:
     paths: PathsConfig = field(default_factory=PathsConfig)
 
 
-# ---------------------------------------------------------------------------
-# Config loading utilities
-# ---------------------------------------------------------------------------
-
-_CONFIG_DIR = Path(__file__).resolve().parent.parent.parent / "configs"
+_CONFIG_DIR = Path(__file__).resolve().parent.parent / "configs"
 
 
 def load_config(
     config_name: str = "default",
     overrides: Optional[List[str]] = None,
 ) -> DictConfig:
-    """Load a YAML config from the configs/ directory with optional CLI-style overrides.
-
-    Args:
-        config_name: Name of the YAML file (without extension) in configs/.
-        overrides: List of Hydra-style overrides, e.g. ["model.d_model=512"].
-
-    Returns:
-        A frozen OmegaConf DictConfig.
-    """
+    """Load a YAML config from the configs/ directory with optional CLI-style overrides."""
     config_path = _CONFIG_DIR / f"{config_name}.yaml"
     if not config_path.exists():
         raise FileNotFoundError(f"Config file not found: {config_path}")
@@ -343,8 +303,12 @@ def config_to_dataclass(cfg: DictConfig) -> RGSSMConfig:
 def ensure_dirs(cfg: DictConfig | RGSSMConfig) -> None:
     """Create output directories specified in the config if they don't exist."""
     if isinstance(cfg, RGSSMConfig):
-        dirs = [cfg.paths.checkpoint_dir, cfg.paths.output_dir, cfg.paths.cache_dir,
-                cfg.logging.log_dir]
+        dirs = [
+            cfg.paths.checkpoint_dir,
+            cfg.paths.output_dir,
+            cfg.paths.cache_dir,
+            cfg.logging.log_dir,
+        ]
     else:
         dirs = [
             cfg.get("paths", {}).get("checkpoint_dir", "./checkpoints"),

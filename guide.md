@@ -31,9 +31,9 @@ It achieves **strictly linear $\mathcal{O}(N)$ computational complexity** and lo
 
 ---
 
-## 2. Directory Structure & Key Files
+## 2. Directory Structure & Flat Module Architecture
 
-The codebase has been organized into a clean, consolidated module structure:
+The codebase has been refactored into a clean, flat 7-module architecture without any nested subdirectories in `rgssm/`:
 
 ```
 RGSSM/
@@ -45,29 +45,14 @@ RGSSM/
 ├── logs/                     # TensorBoard training and validation metrics
 ├── progress/
 │   └── implementation-status-and-analysis.md # Detailed technical status audit
-├── rgssm/
-│   ├── baselines/
-│   │   ├── baselines.py      # Pure-PyTorch GCN, GAT, and Graph Transformer baselines
-│   │   └── __init__.py
-│   ├── data/
-│   │   ├── graph.py          # Explicit AMRGraph data structure & connectivity repair
-│   │   ├── traversal.py      # Dual DFS traversals (Order A/B) & reentrancy statistics
-│   │   ├── pipeline.py       # AMR parser, dataset, collation, vocabs & corruption
-│   │   └── __init__.py
-│   ├── evaluation/
-│   │   ├── evaluation.py     # Bucketed benchmarks, latency profiler, ablation study
-│   │   └── __init__.py
-│   ├── models/
-│   │   ├── scan.py           # Pure-PyTorch & CUDA Selective Scan, Bi-Mamba blocks
-│   │   ├── components.py     # Reentrancy bias, cross-traversal pooling, readout heads
-│   │   ├── backbone.py       # RGSSMBackbone (Stages A, B, C) and top-level wrapper
-│   │   └── __init__.py
-│   ├── training/
-│   │   ├── trainer.py        # RGSSMTrainer, MetricTracker, AMP FP16/BF16, optimizers
-│   │   └── __init__.py
-│   └── utils/
-│       ├── utils.py          # Config loader, device manager, logger, deterministic seeds
-│       └── __init__.py
+├── rgssm/                    # Flat 7-module Python package
+│   ├── __init__.py           # Package version and top-level public API exports
+│   ├── baselines.py          # Pure-PyTorch GCN, GAT, and Graph Transformer baselines
+│   ├── data.py               # AMRGraph, Dual DFS (Order A/B), AMRDataset, Vocabs & Collation
+│   ├── evaluation.py         # Bucketed benchmarks, latency profiler, ablation study
+│   ├── models.py             # Selective scan, Bi-Mamba, bias, pooling, and RGSSMBackbone
+│   ├── training.py           # RGSSMTrainer, MetricTracker, AMP FP16/BF16, optimizers
+│   └── utils.py              # Config loader, device manager, logger, deterministic seeds
 ├── scripts/
 │   ├── sanity_check.py       # Phase 0 environment verification
 │   ├── train.py              # CLI training entry point
@@ -81,7 +66,8 @@ RGSSM/
 │   └── test_utils.py         # Config, logging, and device utility tests
 ├── guide.md                  # This operational manual
 ├── init.txt                  # Quick start instructions
-└── pyproject.toml            # Package installation metadata
+├── pyproject.toml            # Package installation metadata
+└── requirements.txt          # Python dependencies
 ```
 
 ---
@@ -165,8 +151,6 @@ All model hyperparameters, optimizer settings, dataset paths, and logging flags 
 
 ## 6. The Training Process & Engine Architecture
 
-Understanding what happens during training enables effective hyperparameter tuning and experimental control.
-
 ```mermaid
 flowchart TD
     A["Raw AMR Graphs (Corpus)"] --> B["Graph Construction & Connectivity Enforcement"]
@@ -192,7 +176,6 @@ RGSSM uses self-supervised concept denoising (inspired by BERT / BART graph pret
   - 10% left unchanged.
 - **Loss Computation**: Cross-entropy loss is computed **strictly on corrupted positions**:
   $$\mathcal{L}_{\text{denoising}} = -\frac{1}{|\mathcal{M}|} \sum_{i \in \mathcal{M}} \log P(c_i^* \mid \mathcal{G}_{\text{corrupted}})$$
-  where $\mathcal{M}$ is the set of corrupted node indices and $c_i^*$ is the ground-truth concept ID.
 
 ### 6.2 Data Flow & Batch Collation
 For every mini-batch:
@@ -213,29 +196,6 @@ For every mini-batch:
 4. **Canonical Reordering (`scatter_mean`)**: Maps traversal sequence tokens back to original graph canonical node positions via count-normalized `scatter_add_`.
 5. **Cross-Attention Pooling**: Fuses $h_A(v_i)$ and $h_B(v_i)$ using multi-head attention queries over mean representation.
 6. **Classification Head**: Projects pooled representations to vocabulary dimension $(B, N, |V|)$.
-
-### 6.4 Optimization & Regularization Pipeline
-- **Optimizer**: `AdamW(lr=5e-4, weight_decay=0.01, betas=(0.9, 0.999), eps=1e-8)`.
-  - **No-Decay Parameter Group**: Biases, 1D normalization weights (`LayerNorm`, `RMSNorm`), and embeddings are excluded from weight decay to prevent under-fitting.
-- **LR Scheduler**: Linear warmup for the first 1,000 steps followed by cosine annealing to 0:
-  $$\eta_t = \frac{1}{2} \left(1 + \cos\left(\frac{t - t_{\text{warmup}}}{t_{\text{max}} - t_{\text{warmup}}} \pi\right)\right) \cdot \eta_{\text{peak}}$$
-- **Gradient Clipping**: Gradients are clipped to `grad_clip=1.0` norm to prevent gradient explosions in long recurrent sequences.
-- **Gradient Accumulation**: Simulates effective larger batch sizes ($B_{\text{eff}} = \text{batch\_size} \times \text{accumulation\_steps}$) without exceeding GPU VRAM.
-
-### 6.5 Automatic Mixed Precision (AMP) Workflow
-- Forward pass runs inside `torch.amp.autocast(device_type="cuda", dtype=torch.float16)`.
-- Loss backward scaled with `torch.amp.GradScaler`.
-- Gradients unscaled before clipping (`scaler.unscale_(optimizer)`).
-- LR scheduler steps only if optimizer step was executed (prevents scheduler corruption from skipped Inf/NaN steps).
-
-### 6.6 Validation, Checkpointing & Early Stopping
-- **Validation Evaluation**: Executed every `eval_every` steps on the held-out validation set.
-- **Metrics Tracked**: Running average loss, masked concept accuracy, learning rate, validation loss, validation accuracy.
-- **Checkpointing**:
-  - `best.pt`: Saved automatically whenever validation loss reaches a new global minimum.
-  - `step_<N>.pt`: Saved periodically every `save_every` steps.
-  - `final.pt`: Saved at the end of training.
-- **Early Stopping**: If validation loss does not improve for `patience` consecutive evaluation checks (e.g. 10 evaluations = 10,000 steps), training terminates automatically to prevent overfitting.
 
 ---
 
@@ -259,11 +219,6 @@ python scripts/train.py data.amr_dir=data/amr3.0/train.txt model.stage=B model.d
 # Train Stage A (Single-Order baseline)
 python scripts/train.py data.amr_dir=data/amr3.0/train.txt model.stage=A model.d_model=768 model.n_layers=6
 ```
-
-### Checkpoints and Outputs:
-- **Best Model:** `checkpoints/best.pt` (automatically saved whenever validation loss reaches a new minimum).
-- **Periodic Checkpoint:** `checkpoints/step_<N>.pt`.
-- **Final Model:** `checkpoints/final.pt`.
 
 ---
 

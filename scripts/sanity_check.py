@@ -183,7 +183,7 @@ def check_config() -> bool:
     header("Check 4: Configuration")
 
     try:
-        from rgssm.utils.utils import load_config, config_to_dataclass
+        from rgssm.utils import load_config, config_to_dataclass
 
         cfg = load_config("default")
         ok(f"Loaded default.yaml — {len(cfg)} top-level keys")

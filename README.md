@@ -42,15 +42,17 @@ python scripts/sanity_check.py
 RGSSM/
 ├── configs/          # Hydra YAML configs
 ├── plans/            # Research proposal & implementation plan
-├── rgssm/
-│   ├── utils/        # Config, logging, device management
-│   ├── data/         # AMR parsing, graph construction, traversals
-│   ├── models/       # RGSSM architecture (scan, bias, pooling)
-│   ├── baselines/    # GNN and Graph Transformer baselines
-│   ├── training/     # Training loop and metrics
-│   └── evaluation/   # Benchmarks and profiling
-├── scripts/          # Entry points
-└── tests/            # Unit tests
+├── progress/         # Implementation status audits and analysis reports
+├── rgssm/            # Flat 7-module Python package
+│   ├── __init__.py   # Package exports and version metadata
+│   ├── baselines.py  # GCN, GAT, and Graph Transformer baselines
+│   ├── data.py       # AMRGraph, Order A/B DFS traversals, dataset, vocabs, collation
+│   ├── evaluation.py # Bucketed benchmarks, scaling latency profiler, ablation study
+│   ├── models.py     # Selective scan, Bi-Mamba, bias, pooling, and RGSSMBackbone
+│   ├── training.py   # RGSSMTrainer, MetricTracker, AMP training loops, optimizers
+│   └── utils.py      # Configuration, device management, logging, seeding
+├── scripts/          # CLI entry points (train.py, evaluate.py, sanity_check.py)
+└── tests/            # Automated pytest test suite (107 tests)
 ```
 
 ## Quick Start

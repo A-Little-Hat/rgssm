@@ -11,28 +11,28 @@ from __future__ import annotations
 import pytest
 import torch
 
-from rgssm.baselines.baselines import build_gnn_baseline, build_graph_transformer_baseline
-from rgssm.data.pipeline import load_sample_graphs, ConceptVocab, RelationVocab, AMRDataset
-from rgssm.evaluation.evaluation import (
+from rgssm.baselines import build_gnn_baseline, build_graph_transformer_baseline
+from rgssm.data import AMRDataset, ConceptVocab, RelationVocab, collate_amr_batch, load_sample_graphs
+from rgssm.evaluation import (
+    AblationStudyReport,
     DependencyBucket,
+    EvaluationResult,
+    ProfileResult,
     ReentrancyBucket,
     build_bucketed_benchmark,
     classify_dependency,
     classify_reentrancy,
+    compare_scaling_profiles,
     compute_max_dependency_length,
-    AblationStudyReport,
-    EvaluationResult,
+    concatenate_amr_graphs,
     evaluate_model_on_benchmark,
     evaluate_model_on_dataset,
-    run_full_ablation_study,
-    ProfileResult,
-    compare_scaling_profiles,
-    concatenate_amr_graphs,
     generate_synthetic_amr_graph,
     profile_forward_pass,
     profile_model_scaling,
+    run_full_ablation_study,
 )
-from rgssm.models.backbone import build_rgssm
+from rgssm.models import build_rgssm
 
 
 # ── Fixtures ────────────────────────────────────────────────────────────────
@@ -123,7 +123,7 @@ class TestProfiler:
     def test_profile_forward_pass(self, sample_setup):
         model = sample_setup["models"]["Stage_A"]
         dataset = sample_setup["dataset"]
-        from rgssm.data.pipeline import collate_amr_batch
+        from rgssm.data import collate_amr_batch
 
         batch = collate_amr_batch([dataset[0]], sample_setup["concept_vocab"], sample_setup["relation_vocab"])
         res = profile_forward_pass(model, batch, warmup_runs=1, num_runs=3, model_name="Stage_A")

@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 import torch
 
-from rgssm.baselines.baselines import (
+from rgssm.baselines import (
     GATLayer,
     GCNLayer,
     GNNBackbone,
@@ -25,7 +25,7 @@ from rgssm.baselines.baselines import (
     GraphTransformerLayer,
     build_graph_transformer_baseline,
 )
-from rgssm.data.pipeline import load_sample_graphs, ConceptVocab, RelationVocab, collate_amr_batch, AMRDataset
+from rgssm.data import AMRDataset, ConceptVocab, RelationVocab, collate_amr_batch, load_sample_graphs
 
 
 # ── Fixtures ────────────────────────────────────────────────────────────────
