@@ -33,5 +33,6 @@ cache/
 wandb/
 
 # Data (LDC corpora should not be committed)
-data/
+data/*.txt
+data/*/*.txt
 *.amr
