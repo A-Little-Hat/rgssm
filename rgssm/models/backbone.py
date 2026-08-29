@@ -19,11 +19,9 @@ from typing import Any, Dict, Optional
 import torch
 import torch.nn as nn
 
-from rgssm.models.bias import ReentrancyBiasModule
-from rgssm.models.pooling import build_pooling
-from rgssm.models.readout import DenoisingHead, GraphClassificationHead
+from rgssm.models.components import ReentrancyBiasModule, build_pooling, DenoisingHead, GraphClassificationHead
 from rgssm.models.scan import StackedBidirectionalMamba
-from rgssm.utils.logging import get_logger
+from rgssm.utils.utils import get_logger
 
 log = get_logger(__name__)
 

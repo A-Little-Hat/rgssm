@@ -1,7 +1,7 @@
 """Training loop, metrics, and optimization utilities."""
 
-from rgssm.training.metrics import MetricTracker
 from rgssm.training.trainer import (
+    MetricTracker,
     RGSSMTrainer,
     build_optimizer,
     build_scheduler,

@@ -201,7 +201,7 @@ class TestPooling:
     """Tests for cross-traversal pooling."""
 
     def test_attention_pooling_shape(self):
-        from rgssm.models.pooling import AttentionPooling
+        from rgssm.models.components import AttentionPooling
 
         B, N, D = 2, 8, 64
         pool = AttentionPooling(D, n_heads=4)
@@ -212,7 +212,7 @@ class TestPooling:
         assert out.shape == (B, N, D)
 
     def test_mean_pooling(self):
-        from rgssm.models.pooling import MeanPooling
+        from rgssm.models.components import MeanPooling
 
         B, N, D = 2, 8, 64
         pool = MeanPooling(D)
@@ -224,7 +224,7 @@ class TestPooling:
 
     def test_identical_inputs_similar_output(self):
         """When A and B are identical, pooled should be close to the input."""
-        from rgssm.models.pooling import MeanPooling
+        from rgssm.models.components import MeanPooling
 
         B, N, D = 1, 4, 64
         pool = MeanPooling(D)
@@ -235,7 +235,7 @@ class TestPooling:
         assert out.shape == (B, N, D)
 
     def test_build_pooling_factory(self):
-        from rgssm.models.pooling import build_pooling
+        from rgssm.models.components import build_pooling
 
         for method in ["attention", "mean", "max"]:
             pool = build_pooling(method, d_model=64, n_heads=4)
@@ -248,7 +248,7 @@ class TestReentrancyBias:
     """Tests for the sparse reentrancy bias module."""
 
     def test_output_shape(self):
-        from rgssm.models.bias import ReentrancyBiasModule
+        from rgssm.models.components import ReentrancyBiasModule
 
         B, N = 2, 8
         d_inner = 128
@@ -265,7 +265,7 @@ class TestReentrancyBias:
 
     def test_sparse_output(self):
         """Bias should be zero for non-reentrant nodes."""
-        from rgssm.models.bias import ReentrancyBiasModule
+        from rgssm.models.components import ReentrancyBiasModule
 
         B, N = 1, 4
         d_inner = 32

@@ -15,8 +15,12 @@ Run:
 
 from __future__ import annotations
 
+from pathlib import Path
 import sys
 import traceback
+
+project_root = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(project_root))
 
 # ── Colours for terminal output ──────────────────────────────────────────────
 
@@ -161,14 +165,8 @@ def check_rgssm_import() -> bool:
         import rgssm
         ok(f"rgssm {rgssm.__version__}")
 
-        from rgssm.utils.config import load_config, RGSSMConfig
-        ok("rgssm.utils.config — load_config, RGSSMConfig")
-
-        from rgssm.utils.logging import get_logger, ExperimentTracker
-        ok("rgssm.utils.logging — get_logger, ExperimentTracker")
-
-        from rgssm.utils.device import get_device, seed_everything, print_environment_summary
-        ok("rgssm.utils.device — get_device, seed_everything, print_environment_summary")
+        from rgssm.utils import load_config, RGSSMConfig, get_logger, ExperimentTracker, get_device, seed_everything, print_environment_summary
+        ok("rgssm.utils — config, logging, device utilities")
 
         return True
 
@@ -185,7 +183,7 @@ def check_config() -> bool:
     header("Check 4: Configuration")
 
     try:
-        from rgssm.utils.config import load_config, config_to_dataclass
+        from rgssm.utils.utils import load_config, config_to_dataclass
 
         cfg = load_config("default")
         ok(f"Loaded default.yaml — {len(cfg)} top-level keys")

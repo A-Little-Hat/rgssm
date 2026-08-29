@@ -25,17 +25,20 @@ from pathlib import Path
 
 import torch
 
+project_root = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(project_root))
+
 from rgssm.baselines import build_gat_baseline, build_gcn_baseline, build_graph_transformer_baseline
-from rgssm.data.amr_parser import load_amr_corpus, load_sample_graphs
-from rgssm.data.collate import ConceptVocab, RelationVocab
-from rgssm.data.dataset import AMRDataset
-from rgssm.evaluation.benchmark import BucketedBenchmark
-from rgssm.evaluation.evaluator import run_full_ablation_study
-from rgssm.evaluation.profiler import compare_scaling_profiles
+from rgssm.data.pipeline import load_amr_corpus, load_sample_graphs
+from rgssm.data.pipeline import ConceptVocab, RelationVocab
+from rgssm.data.pipeline import AMRDataset
+from rgssm.evaluation.evaluation import BucketedBenchmark
+from rgssm.evaluation.evaluation import run_full_ablation_study
+from rgssm.evaluation.evaluation import compare_scaling_profiles
 from rgssm.models.backbone import build_rgssm
 from rgssm.training.trainer import eval_step
-from rgssm.utils.device import get_device, seed_everything
-from rgssm.utils.logging import get_logger
+from rgssm.utils.utils import get_device, seed_everything
+from rgssm.utils.utils import get_logger
 
 log = get_logger(__name__)
 
@@ -151,7 +154,7 @@ def main() -> int:
         model.eval()
 
         dataset = AMRDataset(graphs)
-        from rgssm.evaluation.evaluator import evaluate_model_on_dataset
+        from rgssm.evaluation.evaluation import evaluate_model_on_dataset
         metrics = evaluate_model_on_dataset(
             model=model,
             dataset=dataset,

@@ -18,8 +18,8 @@ from pathlib import Path
 import pytest
 import torch
 
-from rgssm.data.amr_parser import SAMPLE_AMR_GRAPHS, load_sample_graphs
-from rgssm.data.collate import (
+from rgssm.data.pipeline import SAMPLE_AMR_GRAPHS, load_sample_graphs
+from rgssm.data.pipeline import (
     MASK_IDX,
     PAD_IDX,
     UNK_IDX,
@@ -27,8 +27,8 @@ from rgssm.data.collate import (
     RelationVocab,
     apply_denoising_corruption,
     collate_amr_batch,
+    AMRDataset,
 )
-from rgssm.data.dataset import AMRDataset
 
 
 # ── Fixtures ────────────────────────────────────────────────────────────────
@@ -244,7 +244,7 @@ class TestMetricTracker:
     """Tests for metric tracking."""
 
     def test_basic_average(self):
-        from rgssm.training.metrics import MetricTracker
+        from rgssm.training.trainer import MetricTracker
 
         tracker = MetricTracker()
         tracker.update({"loss": 2.0})
@@ -254,7 +254,7 @@ class TestMetricTracker:
         assert abs(result["loss"] - 3.0) < 1e-6
 
     def test_weighted_average(self):
-        from rgssm.training.metrics import MetricTracker
+        from rgssm.training.trainer import MetricTracker
 
         tracker = MetricTracker()
         tracker.update({"loss": 1.0}, n=3)
@@ -265,7 +265,7 @@ class TestMetricTracker:
         assert abs(result["loss"] - 1.75) < 1e-6
 
     def test_reset(self):
-        from rgssm.training.metrics import MetricTracker
+        from rgssm.training.trainer import MetricTracker
 
         tracker = MetricTracker()
         tracker.update({"loss": 5.0})
@@ -274,7 +274,7 @@ class TestMetricTracker:
         assert len(result) == 0
 
     def test_multiple_metrics(self):
-        from rgssm.training.metrics import MetricTracker
+        from rgssm.training.trainer import MetricTracker
 
         tracker = MetricTracker()
         tracker.update({"loss": 1.0, "accuracy": 0.5})

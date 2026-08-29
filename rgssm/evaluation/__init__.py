@@ -1,6 +1,6 @@
 """Evaluation package: benchmarks, profiling, and ablation study harness."""
 
-from rgssm.evaluation.benchmark import (
+from rgssm.evaluation.evaluation import (
     BenchmarkBucket,
     BucketedBenchmark,
     DependencyBucket,
@@ -9,15 +9,11 @@ from rgssm.evaluation.benchmark import (
     classify_dependency,
     classify_reentrancy,
     compute_max_dependency_length,
-)
-from rgssm.evaluation.evaluator import (
     AblationStudyReport,
     EvaluationResult,
     evaluate_model_on_benchmark,
     evaluate_model_on_dataset,
     run_full_ablation_study,
-)
-from rgssm.evaluation.profiler import (
     ProfileResult,
     compare_scaling_profiles,
     concatenate_amr_graphs,

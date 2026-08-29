@@ -25,7 +25,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from rgssm.utils.logging import get_logger
+from rgssm.utils.utils import get_logger
 
 log = get_logger(__name__)
 

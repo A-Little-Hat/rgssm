@@ -13,14 +13,12 @@ from __future__ import annotations
 
 import pytest
 
-from rgssm.data.amr_parser import SAMPLE_AMR_GRAPHS, load_sample_graphs, parse_amr_string
+from rgssm.data.pipeline import SAMPLE_AMR_GRAPHS, load_sample_graphs, parse_amr_string
 from rgssm.data.graph import AMRGraph
-from rgssm.data.reentrancy import (
+from rgssm.data.traversal import (
     CorpusReentrancyStats,
     ReentrancyInfo,
     compute_corpus_stats,
-)
-from rgssm.data.traversal import (
     generate_dual_traversal,
     generate_order_a,
     generate_order_b,
@@ -269,13 +267,13 @@ class TestAMRDataset:
 
     def test_dataset_creation(self):
         """Dataset creates from built-in samples."""
-        from rgssm.data.dataset import AMRDataset
+        from rgssm.data.pipeline import AMRDataset
         ds = AMRDataset.from_samples(use_builtin=True)
         assert len(ds) == len(SAMPLE_AMR_GRAPHS)
 
     def test_dataset_item_structure(self):
         """Each dataset item has the expected fields."""
-        from rgssm.data.dataset import AMRDataset
+        from rgssm.data.pipeline import AMRDataset
         ds = AMRDataset.from_samples(use_builtin=True)
         sample = ds[0]
 
@@ -288,7 +286,7 @@ class TestAMRDataset:
 
     def test_dataset_index_tensors(self):
         """Index tensors have correct shapes."""
-        from rgssm.data.dataset import AMRDataset
+        from rgssm.data.pipeline import AMRDataset
         ds = AMRDataset.from_samples(use_builtin=True)
 
         for sample in ds:
