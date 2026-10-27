@@ -11,6 +11,7 @@ Includes:
 
 from __future__ import annotations
 
+import json
 import random
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -705,6 +706,20 @@ class ConceptVocab:
     def mask_idx(self) -> int:
         return MASK_IDX
 
+    def save(self, path: str) -> None:
+        """Save vocabulary to a JSON file."""
+        data = {"tokens": self._idx2token}
+        Path(path).write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    @classmethod
+    def load(cls, path: str) -> ConceptVocab:
+        """Load vocabulary from a JSON file."""
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        vocab = cls.__new__(cls)
+        vocab._idx2token = data["tokens"]
+        vocab._token2idx = {tok: i for i, tok in enumerate(vocab._idx2token)}
+        return vocab
+
 
 class RelationVocab:
     """Maps relation labels to integer IDs."""
@@ -737,6 +752,20 @@ class RelationVocab:
 
     def __len__(self) -> int:
         return len(self._idx2token)
+
+    def save(self, path: str) -> None:
+        """Save vocabulary to a JSON file."""
+        data = {"tokens": self._idx2token}
+        Path(path).write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    @classmethod
+    def load(cls, path: str) -> RelationVocab:
+        """Load vocabulary from a JSON file."""
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        vocab = cls.__new__(cls)
+        vocab._idx2token = data["tokens"]
+        vocab._token2idx = {tok: i for i, tok in enumerate(vocab._idx2token)}
+        return vocab
 
 
 def collate_amr_batch(

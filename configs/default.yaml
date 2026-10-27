@@ -80,6 +80,13 @@ training:
   use_amp: true
   amp_dtype: fp16
 
+# ---------- Task ----------
+task:
+  # Task type: denoising | graph_classification | node_classification
+  task: denoising
+  # Number of output classes (for classification tasks)
+  num_classes: 2
+
 # ---------- Logging ----------
 logging:
   # Backend: tensorboard | wandb

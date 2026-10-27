@@ -228,6 +228,12 @@ class TrainingConfig:
 
 
 @dataclass
+class TaskConfig:
+    task: str = "denoising"  # denoising | graph_classification | node_classification
+    num_classes: int = 2
+
+
+@dataclass
 class LoggingConfig:
     backend: str = "tensorboard"
     log_dir: str = "./logs"
@@ -250,6 +256,7 @@ class RGSSMConfig:
     bias: BiasConfig = field(default_factory=BiasConfig)
     pooling: PoolingConfig = field(default_factory=PoolingConfig)
     training: TrainingConfig = field(default_factory=TrainingConfig)
+    task: TaskConfig = field(default_factory=TaskConfig)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
     paths: PathsConfig = field(default_factory=PathsConfig)
 

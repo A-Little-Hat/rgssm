@@ -3,13 +3,14 @@
 RGSSM Training Entry Point
 ===========================
 
-Train the RGSSM model with denoising pretraining on AMR graphs.
+Train the RGSSM model with denoising pretraining or supervised classification on AMR graphs.
 
 Usage:
-    python scripts/train.py                            # defaults (Stage A)
-    python scripts/train.py model.stage=C              # Stage C
-    python scripts/train.py model.d_model=512          # smaller model
-    python scripts/train.py training.max_steps=5000    # fewer steps
+    python scripts/train.py                                       # defaults (denoising, Stage A)
+    python scripts/train.py task.task=graph_classification         # SST-2 classification
+    python scripts/train.py model.stage=C task.task=graph_classification task.num_classes=2
+    python scripts/train.py model.d_model=512                     # smaller model
+    python scripts/train.py training.max_steps=5000               # fewer steps
 
 Uses the built-in sample AMR graphs by default (for development).
 Set data.amr_dir=/path/to/amr3.0 for full corpus training.
@@ -45,6 +46,11 @@ def main() -> int:
     # Ensure output directories exist
     ensure_dirs(typed)
 
+    # Resolve task configuration
+    task = typed.task.task
+    num_classes = typed.task.num_classes
+    log.info(f"Task: {task}" + (f" (num_classes={num_classes})" if "classification" in task else ""))
+
     # Load data
     if typed.data.amr_dir is not None:
         log.info(f"Loading AMR corpus from {typed.data.amr_dir}")
@@ -75,10 +81,17 @@ def main() -> int:
     concept_vocab = ConceptVocab.from_graphs(graphs)
     relation_vocab = RelationVocab.from_graphs(graphs)
 
+    # Save vocabularies for inference
+    vocab_dir = Path(typed.paths.checkpoint_dir)
+    vocab_dir.mkdir(parents=True, exist_ok=True)
+    concept_vocab.save(str(vocab_dir / "concept_vocab.json"))
+    relation_vocab.save(str(vocab_dir / "relation_vocab.json"))
+    log.info(f"Saved vocabularies to {vocab_dir}")
+
     # Build model
     model = build_rgssm(
         stage=typed.model.stage,
-        task="denoising",
+        task=task,
         vocab_size=len(concept_vocab),
         d_model=typed.model.d_model,
         n_layers=typed.model.n_layers,
@@ -87,6 +100,7 @@ def main() -> int:
         expand=typed.model.expand,
         dropout=typed.model.dropout,
         num_relations=len(relation_vocab),
+        num_classes=num_classes,
     )
 
     # Train
@@ -113,6 +127,7 @@ def main() -> int:
         log_every=typed.logging.log_every,
         max_nodes=typed.data.max_nodes,
         device=device,
+        task=task,
     )
 
     final_metrics = trainer.train()
