@@ -37,3 +37,4 @@ wandb/
 data/*.txt
 data/*/*.txt
 *.amr
+*.penman

@@ -52,21 +52,56 @@ def main() -> int:
     log.info(f"Task: {task}" + (f" (num_classes={num_classes})" if "classification" in task else ""))
 
     # Load data
+    train_graphs = []
+    val_graphs = None
+    test_graphs = None
+
     if typed.data.amr_dir is not None:
-        log.info(f"Loading AMR corpus from {typed.data.amr_dir}")
-        graphs = load_amr_corpus(typed.data.amr_dir)
+        data_path = Path(typed.data.amr_dir)
+        log.info(f"Loading AMR data from {data_path}")
+
+        # Check if amr_dir is a directory with explicit train / val / dev / test split files
+        train_file = None
+        val_file = None
+        test_file = None
+        if data_path.is_dir():
+            for ext in (".txt", ".amr", ".penman"):
+                for stem in ("train", "training"):
+                    cand = data_path / f"{stem}{ext}"
+                    if cand.is_file() and train_file is None:
+                        train_file = cand
+                for stem in ("val", "valid", "validation", "dev"):
+                    cand = data_path / f"{stem}{ext}"
+                    if cand.is_file() and val_file is None:
+                        val_file = cand
+                for stem in ("test",):
+                    cand = data_path / f"{stem}{ext}"
+                    if cand.is_file() and test_file is None:
+                        test_file = cand
+
+        if train_file is not None:
+            log.info(f"Found dedicated train file: {train_file.name}")
+            train_graphs = load_amr_corpus(str(train_file))
+            if val_file is not None:
+                log.info(f"Found dedicated val/dev file: {val_file.name}")
+                val_graphs = load_amr_corpus(str(val_file))
+            if test_file is not None:
+                log.info(f"Found dedicated test file: {test_file.name}")
+            graphs = train_graphs + (val_graphs or [])
+        else:
+            # Single file or directory without predefined split names -> split by ratios
+            graphs = load_amr_corpus(str(data_path))
+            n = len(graphs)
+            ratios = typed.data.split_ratios
+            train_end = int(n * ratios[0])
+            val_end = train_end + int(n * ratios[1])
+            train_graphs = graphs[:train_end] if train_end > 0 else graphs
+            val_graphs = graphs[train_end:val_end] if val_end > train_end else None
     else:
         log.info("No AMR corpus specified, using built-in samples")
         graphs = load_sample_graphs()
-
-    # Split into train / val
-    n = len(graphs)
-    ratios = typed.data.split_ratios
-    train_end = int(n * ratios[0])
-    val_end = train_end + int(n * ratios[1])
-
-    train_graphs = graphs[:train_end] if train_end > 0 else graphs
-    val_graphs = graphs[train_end:val_end] if val_end > train_end else None
+        train_graphs = graphs
+        val_graphs = graphs
 
     # If we have very few graphs (dev mode), use all for both
     if len(train_graphs) < 3:
