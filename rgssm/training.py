@@ -155,18 +155,30 @@ def train_step(
 
     with amp_context:
         logits = model(**batch_dev)
-        targets = batch_dev["target_ids"]
-        mask = batch_dev.get("corruption_mask")
-        if mask is None or mask.sum() == 0:
-            mask = batch_dev.get("padding_mask", torch.ones_like(targets, dtype=torch.bool))
 
-        loss = F.cross_entropy(logits[mask], targets[mask])
+        if "labels" in batch_dev:
+            # Graph classification mode
+            labels = batch_dev["labels"]
+            loss = F.cross_entropy(logits, labels)
+        else:
+            # Denoising mode
+            targets = batch_dev["target_ids"]
+            mask = batch_dev.get("corruption_mask")
+            if mask is None or mask.sum() == 0:
+                mask = batch_dev.get("padding_mask", torch.ones_like(targets, dtype=torch.bool))
+            loss = F.cross_entropy(logits[mask], targets[mask])
 
     with torch.no_grad():
-        preds = logits.argmax(dim=-1)
-        correct = (preds[mask] == targets[mask]).float().sum()
-        total = mask.sum().float()
-        acc = (correct / total.clamp(min=1.0)).item()
+        if "labels" in batch_dev:
+            preds = logits.argmax(dim=-1)
+            correct = (preds == batch_dev["labels"]).float().sum()
+            total = float(len(batch_dev["labels"]))
+            acc = (correct / max(total, 1.0)).item()
+        else:
+            preds = logits.argmax(dim=-1)
+            correct = (preds[mask] == targets[mask]).float().sum()
+            total = mask.sum().float()
+            acc = (correct / total.clamp(min=1.0)).item()
 
     optimizer.zero_grad()
     if scaler is not None and use_amp and device_type == "cuda":
@@ -208,16 +220,27 @@ def eval_step(
 
     with amp_context:
         logits = model(**batch_dev)
-        targets = batch_dev["target_ids"]
-        mask = batch_dev.get("corruption_mask")
-        if mask is None or mask.sum() == 0:
-            mask = batch_dev.get("padding_mask", torch.ones_like(targets, dtype=torch.bool))
-        loss = F.cross_entropy(logits[mask], targets[mask])
 
-    preds = logits.argmax(dim=-1)
-    correct = (preds[mask] == targets[mask]).float().sum()
-    total = mask.sum().float()
-    acc = (correct / total.clamp(min=1.0)).item()
+        if "labels" in batch_dev:
+            labels = batch_dev["labels"]
+            loss = F.cross_entropy(logits, labels)
+        else:
+            targets = batch_dev["target_ids"]
+            mask = batch_dev.get("corruption_mask")
+            if mask is None or mask.sum() == 0:
+                mask = batch_dev.get("padding_mask", torch.ones_like(targets, dtype=torch.bool))
+            loss = F.cross_entropy(logits[mask], targets[mask])
+
+    if "labels" in batch_dev:
+        preds = logits.argmax(dim=-1)
+        correct = (preds == batch_dev["labels"]).float().sum()
+        total = float(len(batch_dev["labels"]))
+        acc = (correct / max(total, 1.0)).item()
+    else:
+        preds = logits.argmax(dim=-1)
+        correct = (preds[mask] == targets[mask]).float().sum()
+        total = mask.sum().float()
+        acc = (correct / total.clamp(min=1.0)).item()
 
     return {"loss": loss.item(), "accuracy": acc}
 
@@ -254,6 +277,7 @@ class RGSSMTrainer:
         use_amp: bool = True,
         amp_dtype: str = "fp16",
         log_dir: Optional[str] = None,
+        task: str = "denoising",
         **kwargs: Any,
     ) -> None:
         self.model = model
@@ -277,6 +301,7 @@ class RGSSMTrainer:
         self.log_dir = log_dir
         self.tracker = tracker
         self.num_workers = num_workers
+        self.task = task
 
         self.device = device or (
             torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -330,14 +355,16 @@ class RGSSMTrainer:
                 train_iter = iter(train_loader)
                 batch = next(train_iter)
 
-            corrupted, corruption_mask = apply_denoising_corruption(
-                batch["concept_ids"],
-                batch["padding_mask"],
-                mask_idx=self.concept_vocab.mask_idx if self.concept_vocab else 2,
-                vocab_size=len(self.concept_vocab) if self.concept_vocab else 100,
-            )
-            batch["concept_ids"] = corrupted
-            batch["corruption_mask"] = corruption_mask
+            # Apply denoising corruption only for pretraining
+            if self.task == "denoising":
+                corrupted, corruption_mask = apply_denoising_corruption(
+                    batch["concept_ids"],
+                    batch["padding_mask"],
+                    mask_idx=self.concept_vocab.mask_idx if self.concept_vocab else 2,
+                    vocab_size=len(self.concept_vocab) if self.concept_vocab else 100,
+                )
+                batch["concept_ids"] = corrupted
+                batch["corruption_mask"] = corruption_mask
 
             metrics = train_step(
                 self.model,
@@ -406,14 +433,15 @@ class RGSSMTrainer:
         val_loader = self._make_loader(self.val_dataset, shuffle=False)
         tracker = MetricTracker()
         for batch in val_loader:
-            corrupted, corruption_mask = apply_denoising_corruption(
-                batch["concept_ids"],
-                batch["padding_mask"],
-                mask_idx=self.concept_vocab.mask_idx if self.concept_vocab else 2,
-                vocab_size=len(self.concept_vocab) if self.concept_vocab else 100,
-            )
-            batch["concept_ids"] = corrupted
-            batch["corruption_mask"] = corruption_mask
+            if self.task == "denoising":
+                corrupted, corruption_mask = apply_denoising_corruption(
+                    batch["concept_ids"],
+                    batch["padding_mask"],
+                    mask_idx=self.concept_vocab.mask_idx if self.concept_vocab else 2,
+                    vocab_size=len(self.concept_vocab) if self.concept_vocab else 100,
+                )
+                batch["concept_ids"] = corrupted
+                batch["corruption_mask"] = corruption_mask
 
             metrics = eval_step(
                 self.model,

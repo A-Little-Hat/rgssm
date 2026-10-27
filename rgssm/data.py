@@ -68,6 +68,7 @@ class AMRGraph:
     root: str
     nodes: Dict[str, AMRNode] = field(default_factory=dict)
     sentence: Optional[str] = None
+    label: Optional[int] = None
     penman_graph: Optional[PenmanGraph] = None
     penman_tree: Optional[Tree] = None
     nx_graph: Optional[nx.DiGraph] = None
@@ -554,8 +555,12 @@ def load_amr_corpus(filepath: str) -> List[AMRGraph]:
             penman_graphs = penman.loads(text)
             for pg in penman_graphs:
                 sentence = next((val for key, val in pg.metadata.items() if key == "snt"), None)
+                label_str = pg.metadata.get("label")
+                label = int(label_str) if label_str is not None else None
                 try:
-                    graphs.append(AMRGraph.from_penman_graph(pg, sentence=sentence))
+                    g = AMRGraph.from_penman_graph(pg, sentence=sentence)
+                    g.label = label
+                    graphs.append(g)
                 except Exception as e:
                     log.warning(f"Failed to parse graph in {f.name}: {e}")
         except Exception as e:
@@ -598,6 +603,7 @@ class AMRSample:
     graph: AMRGraph
     dual_traversal: DualTraversal
     reentrancy_info: ReentrancyInfo
+    label: Optional[int] = None
     node_to_idx: Dict[str, int] = None  # type: ignore[assignment]
     order_a_indices: Optional[torch.Tensor] = None
     order_b_indices: Optional[torch.Tensor] = None
@@ -629,7 +635,7 @@ class AMRDataset(Dataset):
         for graph in self.graphs:
             dt = generate_dual_traversal(graph)
             ri = ReentrancyInfo.from_graph(graph)
-            self.samples.append(AMRSample(graph=graph, dual_traversal=dt, reentrancy_info=ri))
+            self.samples.append(AMRSample(graph=graph, dual_traversal=dt, reentrancy_info=ri, label=graph.label))
 
     def __len__(self) -> int:
         return len(self.samples)
@@ -788,7 +794,7 @@ def collate_amr_batch(
                     bias_rel_idx[i, j] = relation_vocab.encode(role)
                     bias_hop[i, j] = max(hops, 0)
 
-    return {
+    result = {
         "concept_ids": concept_ids,
         "order_a_indices": order_a,
         "order_b_indices": order_b,
@@ -800,6 +806,12 @@ def collate_amr_batch(
         "adjacency_matrix": adj_matrix,
         "target_ids": concept_ids.clone(),
     }
+
+    # Add labels for classification tasks (when all samples have labels)
+    if all(s.label is not None for s in samples):
+        result["labels"] = torch.tensor([s.label for s in samples], dtype=torch.long)
+
+    return result
 
 
 def apply_denoising_corruption(
