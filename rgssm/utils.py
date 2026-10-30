@@ -38,8 +38,7 @@ def get_logger(name: str = "rgssm", level: int = logging.INFO) -> logging.Logger
     global _CONFIGURED
     logger = logging.getLogger(name)
 
-    if not _CONFIGURED and name == "rgssm":
-        logger.setLevel(level)
+    if not _CONFIGURED:
         handler = RichHandler(
             show_time=True,
             show_path=False,
@@ -49,9 +48,18 @@ def get_logger(name: str = "rgssm", level: int = logging.INFO) -> logging.Logger
         handler.setLevel(level)
         fmt = logging.Formatter("%(message)s", datefmt="[%X]")
         handler.setFormatter(fmt)
-        logger.addHandler(handler)
+
+        root = logging.getLogger()
+        root.setLevel(level)
+        if not any(isinstance(h, RichHandler) for h in root.handlers):
+            root.addHandler(handler)
+
+        # Mute noisy third-party loggers
+        logging.getLogger("penman").setLevel(logging.WARNING)
+
         _CONFIGURED = True
 
+    logger.setLevel(level)
     return logger
 
 
