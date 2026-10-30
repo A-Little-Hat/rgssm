@@ -43,6 +43,8 @@ def parse_args():
     parser.add_argument("--amr-dir", type=str, default=None, help="Path to AMR corpus file or directory")
     parser.add_argument("--checkpoint", type=str, default=None, help="Path to trained model checkpoint (.pt)")
     parser.add_argument("--stage", type=str, default="C", choices=["A", "B", "C"], help="RGSSM model stage")
+    parser.add_argument("--task", type=str, default="graph_classification", choices=["denoising", "graph_classification", "node_classification"], help="Task type")
+    parser.add_argument("--num-classes", type=int, default=2, help="Number of classes for classification")
     parser.add_argument("--ablation", action="store_true", help="Run full cross-model ablation comparison")
     parser.add_argument("--profile", action="store_true", help="Run GPU latency and peak memory scaling sweep")
     parser.add_argument("--seed", type=int, default=42, help="Random seed")
@@ -137,11 +139,55 @@ def main() -> int:
 
     # 4. Single Checkpoint Evaluation Mode
     if args.checkpoint:
-        log.info(f"Loading checkpoint from: {args.checkpoint}")
+        ckpt_path = Path(args.checkpoint)
+        log.info(f"Loading checkpoint from: {ckpt_path}")
+
+        # Check for saved vocabularies from training
+        ckpt_dir = ckpt_path.parent
+        c_vocab_file = ckpt_dir / "concept_vocab.json"
+        r_vocab_file = ckpt_dir / "relation_vocab.json"
+        if c_vocab_file.exists():
+            log.info(f"Loading saved concept vocab from {c_vocab_file}")
+            concept_vocab = ConceptVocab.load(str(c_vocab_file))
+        if r_vocab_file.exists():
+            log.info(f"Loading saved relation vocab from {r_vocab_file}")
+            relation_vocab = RelationVocab.load(str(r_vocab_file))
+
+        if args.task == "graph_classification":
+            from rgssm.inference import RGSSMPredictor
+
+            predictor = RGSSMPredictor.from_checkpoint(
+                checkpoint_path=str(ckpt_path),
+                concept_vocab_path=str(c_vocab_file),
+                relation_vocab_path=str(r_vocab_file),
+                task=args.task,
+                num_classes=args.num_classes,
+                stage=args.stage,
+                device=device,
+            )
+            results = predictor.predict_batch(graphs, batch_size=32)
+            correct = sum(
+                1 for g, r in zip(graphs, results)
+                if getattr(g, "label", None) is not None and r["label"] == g.label
+            )
+            total = sum(1 for g in graphs if getattr(g, "label", None) is not None)
+            acc = correct / max(total, 1)
+
+            print("\n" + "=" * 50)
+            print(f"CHECKPOINT EVALUATION RESULTS ({args.checkpoint})")
+            print("=" * 50)
+            print(f"  Task:       {args.task}")
+            print(f"  Samples:    {len(graphs)}")
+            print(f"  Accuracy:   {acc:.2%} ({correct}/{total} correct)")
+            print("=" * 50 + "\n")
+            return 0
+
         model = build_rgssm(
             stage=args.stage,
             vocab_size=len(concept_vocab),
             num_relations=len(relation_vocab),
+            task=args.task,
+            num_classes=args.num_classes,
         )
         ckpt = torch.load(args.checkpoint, map_location=device, weights_only=False)
         model.load_state_dict(ckpt["model_state_dict"])
