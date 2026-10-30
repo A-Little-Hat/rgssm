@@ -430,6 +430,61 @@ class GraphClassificationHead(nn.Module):
         return self.classifier(self.pool(pooled))
 
 
+class AttentionGraphReadout(nn.Module):
+    """Learned attention readout for graph-level representation.
+
+    Uses a learnable global query attending over all node representations,
+    producing a single graph-level vector that weights nodes by importance.
+    More expressive than mean pooling for classification tasks.
+    """
+
+    def __init__(self, d_model: int, n_heads: int = 4, dropout: float = 0.1) -> None:
+        super().__init__()
+        self.d_model = d_model
+        self.n_heads = n_heads
+        self.global_query = nn.Parameter(torch.randn(1, 1, d_model) * 0.02)
+        self.attn = nn.MultiheadAttention(d_model, num_heads=n_heads, batch_first=True, dropout=dropout)
+        self.norm = nn.LayerNorm(d_model)
+
+    def forward(
+        self,
+        node_reps: torch.Tensor,
+        padding_mask: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        B = node_reps.shape[0]
+        query = self.global_query.expand(B, -1, -1)  # (B, 1, D)
+        # MultiheadAttention expects key_padding_mask True = ignore
+        key_padding_mask = ~padding_mask if padding_mask is not None else None
+        out, _ = self.attn(query, node_reps, node_reps, key_padding_mask=key_padding_mask)
+        return self.norm(out.squeeze(1))  # (B, D)
+
+
+class AttentionGraphClassificationHead(nn.Module):
+    """Graph classification head with learned attention readout.
+
+    Uses AttentionGraphReadout instead of mean pooling for graph-level
+    representation before the classification MLP.
+    """
+
+    def __init__(self, d_model: int, num_classes: int, dropout: float = 0.1, n_heads: int = 4) -> None:
+        super().__init__()
+        self.readout = AttentionGraphReadout(d_model, n_heads=n_heads, dropout=dropout)
+        self.classifier = nn.Sequential(
+            nn.Linear(d_model, d_model),
+            nn.GELU(),
+            nn.Dropout(dropout),
+            nn.Linear(d_model, num_classes),
+        )
+
+    def forward(
+        self,
+        node_reps: torch.Tensor,
+        padding_mask: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        graph_rep = self.readout(node_reps, padding_mask=padding_mask)
+        return self.classifier(graph_rep)
+
+
 class NodeClassificationHead(nn.Module):
     """Readout head for node-level classification."""
 
@@ -637,9 +692,15 @@ def build_rgssm(
     pooling_method: str = "attention",
     num_relations: int = 128,
     num_classes: int = 10,
+    graph_readout: str = "mean",
     **kwargs: Any,
 ) -> RGSSM:
-    """Factory function for building complete RGSSM models."""
+    """Factory function for building complete RGSSM models.
+
+    Args:
+        graph_readout: 'mean' for standard mean pooling, 'attention' for learned
+                       attention readout (only affects graph_classification task).
+    """
     backbone = RGSSMBackbone(
         d_model=d_model,
         n_layers=n_layers,
@@ -656,7 +717,10 @@ def build_rgssm(
     if task == "denoising":
         head = DenoisingHead(d_model, vocab_size, dropout=dropout)
     elif task == "graph_classification":
-        head = GraphClassificationHead(d_model, num_classes, dropout=dropout)
+        if graph_readout == "attention":
+            head = AttentionGraphClassificationHead(d_model, num_classes, dropout=dropout)
+        else:
+            head = GraphClassificationHead(d_model, num_classes, dropout=dropout)
     elif task == "node_classification":
         head = NodeClassificationHead(d_model, num_classes, dropout=dropout)
     else:

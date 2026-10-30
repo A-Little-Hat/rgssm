@@ -16,6 +16,8 @@ from rgssm.models import (
     MaxPooling,
     build_pooling,
     GraphClassificationHead,
+    AttentionGraphReadout,
+    AttentionGraphClassificationHead,
     NodeClassificationHead,
     DenoisingHead,
     NodeEmbedding,
@@ -72,6 +74,7 @@ from rgssm.baselines import (
 # Training Engine
 from rgssm.training import (
     MetricTracker,
+    EMAModel,
     RGSSMTrainer,
     build_optimizer,
     build_scheduler,

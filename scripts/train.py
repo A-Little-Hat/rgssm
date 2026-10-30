@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+import torch
 
 # Ensure project root is on the path
 project_root = Path(__file__).resolve().parent.parent
@@ -34,9 +35,24 @@ log = get_logger(__name__)
 
 
 def main() -> int:
-    # Parse CLI overrides from sys.argv
-    overrides = [arg for arg in sys.argv[1:] if "=" in arg]
-    cfg = load_config("default", overrides=overrides if overrides else None)
+    # Parse config name and CLI overrides from sys.argv
+    config_name = "default"
+    overrides = []
+    args = sys.argv[1:]
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg.startswith("config=") or arg.startswith("--config="):
+            config_name = arg.split("=", 1)[1]
+        elif arg == "--config" and i + 1 < len(args):
+            config_name = args[i + 1]
+            i += 1
+        elif "=" in arg:
+            overrides.append(arg)
+        i += 1
+
+    log.info(f"Loading configuration profile: {config_name}")
+    cfg = load_config(config_name, overrides=overrides if overrides else None)
     typed = config_to_dataclass(cfg)
 
     # Seed & device
@@ -124,6 +140,7 @@ def main() -> int:
     log.info(f"Saved vocabularies to {vocab_dir}")
 
     # Build model
+    graph_readout = getattr(typed.task, "graph_readout", "mean")
     model = build_rgssm(
         stage=typed.model.stage,
         task=task,
@@ -136,7 +153,27 @@ def main() -> int:
         dropout=typed.model.dropout,
         num_relations=len(relation_vocab),
         num_classes=num_classes,
+        graph_readout=graph_readout,
     )
+
+    # Load pretrained backbone if specified
+    backbone_ckpt = getattr(getattr(typed, "pretrain", None), "backbone_checkpoint", None)
+    if backbone_ckpt:
+        ckpt_path = Path(backbone_ckpt)
+        if ckpt_path.is_file():
+            log.info(f"Loading pretrained backbone weights from {ckpt_path}")
+            checkpoint = torch.load(ckpt_path, map_location=device)
+            state_dict = checkpoint.get("model_state_dict", checkpoint)
+            backbone_state = {}
+            for k, v in state_dict.items():
+                if k.startswith("backbone."):
+                    backbone_state[k[len("backbone."):]] = v
+                elif not k.startswith("task_head."):
+                    backbone_state[k] = v
+            missing, unexpected = model.backbone.load_state_dict(backbone_state, strict=False)
+            log.info(f"Loaded backbone checkpoint (missing keys: {len(missing)}, unexpected keys: {len(unexpected)})")
+        else:
+            log.warning(f"Backbone checkpoint file not found: {ckpt_path}")
 
     # Train
     trainer = RGSSMTrainer(
@@ -163,6 +200,10 @@ def main() -> int:
         max_nodes=typed.data.max_nodes,
         device=device,
         task=task,
+        label_smoothing=getattr(typed.training, "label_smoothing", 0.0),
+        use_ema=getattr(typed.training, "use_ema", False),
+        ema_decay=getattr(typed.training, "ema_decay", 0.999),
+        freeze_backbone_steps=getattr(getattr(typed, "pretrain", None), "freeze_backbone_steps", 0),
     )
 
     final_metrics = trainer.train()

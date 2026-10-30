@@ -225,12 +225,22 @@ class TrainingConfig:
     patience: int = 10
     use_amp: bool = True
     amp_dtype: str = "fp16"  # fp16 or bf16
+    label_smoothing: float = 0.0  # Label smoothing for cross-entropy loss
+    use_ema: bool = False  # Exponential Moving Average of model weights
+    ema_decay: float = 0.999  # EMA decay rate
 
 
 @dataclass
 class TaskConfig:
     task: str = "denoising"  # denoising | graph_classification | node_classification
     num_classes: int = 2
+    graph_readout: str = "mean"  # mean | attention - graph-level pooling for classification
+
+
+@dataclass
+class PretrainConfig:
+    backbone_checkpoint: Optional[str] = None  # Path to pretrained backbone checkpoint
+    freeze_backbone_steps: int = 0  # Steps to freeze backbone during fine-tuning
 
 
 @dataclass
@@ -259,6 +269,7 @@ class RGSSMConfig:
     task: TaskConfig = field(default_factory=TaskConfig)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
     paths: PathsConfig = field(default_factory=PathsConfig)
+    pretrain: PretrainConfig = field(default_factory=PretrainConfig)
 
 
 _CONFIG_DIR = Path(__file__).resolve().parent.parent / "configs"

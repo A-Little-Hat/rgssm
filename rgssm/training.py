@@ -72,6 +72,47 @@ class MetricTracker:
 # Optimizer & Scheduler
 # ---------------------------------------------------------------------------
 
+class EMAModel:
+    """Maintains an Exponential Moving Average of model parameters."""
+
+    def __init__(self, model: nn.Module, decay: float = 0.999) -> None:
+        self.decay = decay
+        self.shadow = {
+            name: param.clone().detach()
+            for name, param in model.named_parameters()
+            if param.requires_grad
+        }
+
+    def update(self, model: nn.Module) -> None:
+        with torch.no_grad():
+            for name, param in model.named_parameters():
+                if param.requires_grad and name in self.shadow:
+                    self.shadow[name].copy_(
+                        self.decay * self.shadow[name] + (1.0 - self.decay) * param
+                    )
+
+    def apply_shadow(self, model: nn.Module) -> Dict[str, torch.Tensor]:
+        original = {}
+        with torch.no_grad():
+            for name, param in model.named_parameters():
+                if param.requires_grad and name in self.shadow:
+                    original[name] = param.clone().detach()
+                    param.copy_(self.shadow[name])
+        return original
+
+    def restore(self, model: nn.Module, original: Dict[str, torch.Tensor]) -> None:
+        with torch.no_grad():
+            for name, param in model.named_parameters():
+                if name in original:
+                    param.copy_(original[name])
+
+    def state_dict(self) -> Dict[str, torch.Tensor]:
+        return self.shadow
+
+    def load_state_dict(self, state_dict: Dict[str, torch.Tensor]) -> None:
+        self.shadow = {k: v.clone().detach() for k, v in state_dict.items()}
+
+
 def build_optimizer(
     model: nn.Module,
     lr: float = 5e-4,
@@ -137,6 +178,7 @@ def train_step(
     use_amp: bool = False,
     amp_dtype: torch.dtype = torch.float16,
     step_idx: Optional[int] = None,
+    label_smoothing: float = 0.0,
     **kwargs: Any,
 ) -> Dict[str, float]:
     """Execute a single forward-backward-optimizer step with AMP support."""
@@ -159,14 +201,14 @@ def train_step(
         if "labels" in batch_dev:
             # Graph classification mode
             labels = batch_dev["labels"]
-            loss = F.cross_entropy(logits, labels)
+            loss = F.cross_entropy(logits, labels, label_smoothing=label_smoothing)
         else:
             # Denoising mode
             targets = batch_dev["target_ids"]
             mask = batch_dev.get("corruption_mask")
             if mask is None or mask.sum() == 0:
                 mask = batch_dev.get("padding_mask", torch.ones_like(targets, dtype=torch.bool))
-            loss = F.cross_entropy(logits[mask], targets[mask])
+            loss = F.cross_entropy(logits[mask], targets[mask], label_smoothing=label_smoothing)
 
     with torch.no_grad():
         if "labels" in batch_dev:
@@ -278,6 +320,10 @@ class RGSSMTrainer:
         amp_dtype: str = "fp16",
         log_dir: Optional[str] = None,
         task: str = "denoising",
+        label_smoothing: float = 0.0,
+        use_ema: bool = False,
+        ema_decay: float = 0.999,
+        freeze_backbone_steps: int = 0,
         **kwargs: Any,
     ) -> None:
         self.model = model
@@ -302,6 +348,9 @@ class RGSSMTrainer:
         self.tracker = tracker
         self.num_workers = num_workers
         self.task = task
+        self.label_smoothing = label_smoothing
+        self.use_ema = use_ema
+        self.freeze_backbone_steps = freeze_backbone_steps
 
         self.device = device or (
             torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -312,6 +361,12 @@ class RGSSMTrainer:
         self.amp_dtype = torch.bfloat16 if amp_dtype == "bf16" else torch.float16
         self.scaler = torch.amp.GradScaler("cuda") if (self.use_amp and amp_dtype == "fp16") else None
 
+        # Freeze backbone parameters initially if requested
+        if self.freeze_backbone_steps > 0 and hasattr(self.model, "backbone"):
+            for p in self.model.backbone.parameters():
+                p.requires_grad = False
+            log.info(f"Frozen backbone for initial {self.freeze_backbone_steps} steps")
+
         self.optimizer = build_optimizer(model, lr=lr, weight_decay=weight_decay)
         self.scheduler = build_scheduler(
             self.optimizer,
@@ -320,8 +375,11 @@ class RGSSMTrainer:
             max_steps=max_steps,
         )
 
+        self.ema = EMAModel(self.model, decay=ema_decay) if use_ema else None
+
         self.global_step = 0
         self.best_val_loss = float("inf")
+        self.best_val_acc = 0.0
         self.patience_counter = 0
 
     def _make_loader(self, dataset: AMRDataset, shuffle: bool = True) -> DataLoader:
@@ -366,6 +424,18 @@ class RGSSMTrainer:
                 batch["concept_ids"] = corrupted
                 batch["corruption_mask"] = corruption_mask
 
+            # Unfreeze backbone if threshold reached
+            if (
+                self.freeze_backbone_steps > 0
+                and self.global_step == self.freeze_backbone_steps
+                and hasattr(self.model, "backbone")
+            ):
+                for p in self.model.backbone.parameters():
+                    p.requires_grad = True
+                # Rebuild optimizer to include unfrozen parameters
+                self.optimizer = build_optimizer(self.model, lr=self.lr * 0.5, weight_decay=self.weight_decay)
+                log.info(f"Unfrozen backbone at step {self.global_step} (rebuilt optimizer with lr={self.lr * 0.5})")
+
             metrics = train_step(
                 self.model,
                 batch,
@@ -374,7 +444,11 @@ class RGSSMTrainer:
                 scaler=self.scaler,
                 use_amp=self.use_amp,
                 amp_dtype=self.amp_dtype,
+                label_smoothing=self.label_smoothing,
             )
+
+            if self.ema is not None:
+                self.ema.update(self.model)
 
             scale_before = self.scaler.get_scale() if self.scaler else 1.0
             if not (self.scaler and self.scaler.get_scale() < scale_before):
@@ -403,10 +477,27 @@ class RGSSMTrainer:
                         step=self.global_step,
                     )
 
-                if val_metrics["loss"] < self.best_val_loss:
-                    self.best_val_loss = val_metrics["loss"]
+                val_loss = val_metrics.get("loss", float("inf"))
+                val_acc = val_metrics.get("accuracy", 0.0)
+                # For classification, monitor accuracy primarily and loss secondarily
+                is_best = False
+                if "classification" in self.task:
+                    if val_acc > self.best_val_acc:
+                        self.best_val_acc = val_acc
+                        self.best_val_loss = val_loss
+                        is_best = True
+                    elif val_acc == self.best_val_acc and val_loss < self.best_val_loss:
+                        self.best_val_loss = val_loss
+                        is_best = True
+                else:
+                    if val_loss < self.best_val_loss:
+                        self.best_val_loss = val_loss
+                        is_best = True
+
+                if is_best:
                     self.patience_counter = 0
                     self.save_checkpoint("best.pt")
+                    log.info(f"[*] New best validation performance! (acc={val_acc:.4f}, loss={val_loss:.4f})")
                 else:
                     self.patience_counter += 1
                     if self.patience_counter >= self.patience:
@@ -430,38 +521,58 @@ class RGSSMTrainer:
         """Evaluate model on the validation dataset."""
         if self.val_dataset is None:
             return {}
+        
+        orig_params = None
+        if self.ema is not None:
+            orig_params = self.ema.apply_shadow(self.model)
+
         val_loader = self._make_loader(self.val_dataset, shuffle=False)
         tracker = MetricTracker()
-        for batch in val_loader:
-            if self.task == "denoising":
-                corrupted, corruption_mask = apply_denoising_corruption(
-                    batch["concept_ids"],
-                    batch["padding_mask"],
-                    mask_idx=self.concept_vocab.mask_idx if self.concept_vocab else 2,
-                    vocab_size=len(self.concept_vocab) if self.concept_vocab else 100,
-                )
-                batch["concept_ids"] = corrupted
-                batch["corruption_mask"] = corruption_mask
+        try:
+            for batch in val_loader:
+                if self.task == "denoising":
+                    corrupted, corruption_mask = apply_denoising_corruption(
+                        batch["concept_ids"],
+                        batch["padding_mask"],
+                        mask_idx=self.concept_vocab.mask_idx if self.concept_vocab else 2,
+                        vocab_size=len(self.concept_vocab) if self.concept_vocab else 100,
+                    )
+                    batch["concept_ids"] = corrupted
+                    batch["corruption_mask"] = corruption_mask
 
-            metrics = eval_step(
-                self.model,
-                batch,
-                use_amp=self.use_amp,
-                amp_dtype=self.amp_dtype,
-            )
-            tracker.update(metrics, n=len(batch["concept_ids"]))
+                metrics = eval_step(
+                    self.model,
+                    batch,
+                    use_amp=self.use_amp,
+                    amp_dtype=self.amp_dtype,
+                )
+                tracker.update(metrics, n=len(batch["concept_ids"]))
+        finally:
+            if orig_params is not None and self.ema is not None:
+                self.ema.restore(self.model, orig_params)
         return tracker.compute()
 
     def save_checkpoint(self, filename: str) -> Path:
         """Save a checkpoint dictionary."""
         path = self.checkpoint_dir / filename
+        # If EMA is active, save EMA weights as the primary model weights for inference
+        orig_params = None
+        if self.ema is not None:
+            orig_params = self.ema.apply_shadow(self.model)
+
         checkpoint = {
             "global_step": self.global_step,
             "model_state_dict": self.model.state_dict(),
             "optimizer_state_dict": self.optimizer.state_dict(),
             "scheduler_state_dict": self.scheduler.state_dict(),
             "best_val_loss": self.best_val_loss,
+            "best_val_acc": getattr(self, "best_val_acc", 0.0),
         }
+        if self.ema is not None:
+            checkpoint["ema_state_dict"] = self.ema.state_dict()
+            if orig_params is not None:
+                self.ema.restore(self.model, orig_params)
+
         if self.scaler:
             checkpoint["scaler_state_dict"] = self.scaler.state_dict()
         torch.save(checkpoint, path)

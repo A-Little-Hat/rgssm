@@ -1,0 +1,92 @@
+# RGSSM SST-2 Binary Classification — Optimized Configuration
+# =============================================================
+# Usage:
+#   python scripts/train.py config=sst2
+#   python scripts/train.py config=sst2 training.lr=5e-4   # override individual params
+#
+# Key differences from default.yaml:
+#   - Smaller model (d_model=256, n_layers=4) — right-sized for SST-2 graph scale
+#   - Stage C (dual-order + reentrancy bias) for max AMR structural leverage
+#   - Higher dropout (0.2) and weight decay (0.05) for classification regularization
+#   - Higher peak LR (1e-3) with shorter warmup for faster convergence
+#   - Label smoothing (0.1) to prevent overconfidence
+#   - Attention graph readout for weighted node importance
+#   - Supports pretrain→fine-tune pipeline
+
+# ---------- Project ----------
+project:
+  name: rgssm-sst2
+  seed: 42
+
+# ---------- Data ----------
+data:
+  amr_dir: data/sst2
+  num_workers: 4
+  max_nodes: 128          # SST-2 graphs are small (avg ~10 nodes), 128 is ample
+  split_ratios: [0.8, 0.1, 0.1]
+
+# ---------- Model ----------
+model:
+  d_model: 256            # Right-sized for SST-2 (down from 768)
+  d_state: 16
+  d_conv: 4
+  expand: 2
+  n_layers: 4             # 4 layers sufficient (down from 6)
+  dropout: 0.2            # Higher dropout for classification (up from 0.1)
+  stage: C                # Full dual-traversal + reentrancy bias
+
+# ---------- Reentrancy Bias (Stage C) ----------
+bias:
+  d_hidden: 64
+  use_hop_count: true
+  use_relation_labels: true
+
+# ---------- Pooling ----------
+pooling:
+  method: attention
+  n_heads: 4
+
+# ---------- Training ----------
+training:
+  batch_size: 32            # Larger batches for stable classification gradients
+  lr: 1.0e-3                # Higher peak LR (up from 5e-4)
+  weight_decay: 0.05        # Stronger regularization (up from 0.01)
+  scheduler: cosine
+  warmup_steps: 500         # Shorter warmup (down from 1000)
+  max_steps: 20000          # ~10 epochs at batch_size=32
+  grad_clip: 1.0
+  accumulation_steps: 1
+  eval_every: 500           # More frequent eval
+  save_every: 2000
+  patience: 20              # More patience with frequent eval
+  use_amp: true
+  amp_dtype: fp16
+  label_smoothing: 0.1      # NEW: prevent overconfidence
+  use_ema: true             # NEW: exponential moving average of weights
+  ema_decay: 0.999          # NEW: EMA decay rate
+
+# ---------- Task ----------
+task:
+  task: graph_classification
+  num_classes: 2
+  graph_readout: attention  # NEW: attention | mean (default: mean)
+
+# ---------- Logging ----------
+logging:
+  backend: tensorboard
+  log_dir: ./logs
+  log_every: 100
+
+# ---------- Paths ----------
+paths:
+  checkpoint_dir: ./checkpoints
+  output_dir: ./outputs
+  cache_dir: ./cache
+
+# ---------- Pretrain-Finetune Pipeline ----------
+pretrain:
+  # Path to a denoising-pretrained checkpoint to initialize backbone from
+  backbone_checkpoint: null
+  # Whether to freeze backbone for initial fine-tuning epochs
+  freeze_backbone_steps: 0
+
