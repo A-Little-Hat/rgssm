@@ -549,25 +549,43 @@ def load_amr_corpus(filepath: str) -> List[AMRGraph]:
     else:
         file_list = [path]
 
-    graphs = []
-    for f in file_list:
-        try:
-            text = f.read_text(encoding="utf-8", errors="replace")
-            penman_graphs = penman.loads(text)
-            for pg in penman_graphs:
-                sentence = next((val for key, val in pg.metadata.items() if key == "snt"), None)
-                label_str = pg.metadata.get("label")
-                label = int(label_str) if label_str is not None else None
-                try:
-                    g = AMRGraph.from_penman_graph(pg, sentence=sentence)
-                    g.label = label
-                    graphs.append(g)
-                except Exception as e:
-                    log.warning(f"Failed to parse graph in {f.name}: {e}")
-        except Exception as e:
-            log.warning(f"Error reading file {f}: {e}")
+    import logging as py_logging
+    import warnings
 
-    log.info(f"Loaded {len(graphs)} total graphs from {filepath}")
+    penman_logger = py_logging.getLogger("penman")
+    prev_level = penman_logger.level
+    penman_logger.setLevel(py_logging.ERROR)
+
+    graphs = []
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            for f in file_list:
+                log.info(f"Reading AMR file: {f.name}...")
+                try:
+                    text = f.read_text(encoding="utf-8", errors="replace")
+                    penman_graphs = penman.loads(text)
+                    total_in_file = len(penman_graphs)
+                    log.info(f"  Parsed {total_in_file:,d} PENMAN entries. Constructing AMRGraph objects...")
+                    for idx, pg in enumerate(penman_graphs):
+                        sentence = next((val for key, val in pg.metadata.items() if key == "snt"), None)
+                        label_str = pg.metadata.get("label")
+                        label = int(label_str) if label_str is not None else None
+                        try:
+                            g = AMRGraph.from_penman_graph(pg, sentence=sentence)
+                            g.label = label
+                            graphs.append(g)
+                        except Exception as e:
+                            log.warning(f"Failed to parse graph in {f.name}: {e}")
+
+                        if (idx + 1) % 20000 == 0:
+                            log.info(f"  Processed {idx + 1:,d} / {total_in_file:,d} graphs...")
+                except Exception as e:
+                    log.warning(f"Error reading file {f}: {e}")
+    finally:
+        penman_logger.setLevel(prev_level)
+
+    log.info(f"Successfully loaded {len(graphs):,d} total AMR graphs from {filepath}")
     return graphs
 
 

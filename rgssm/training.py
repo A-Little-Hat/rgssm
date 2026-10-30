@@ -1,4 +1,4 @@
-"""
+﻿"""
 Training loop, metrics, AMP mixed-precision, and optimization utilities for RGSSM.
 """
 
@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import math
 import os
+import time
 from collections import defaultdict
 from contextlib import nullcontext
 from pathlib import Path
@@ -324,6 +325,7 @@ class RGSSMTrainer:
         use_ema: bool = False,
         ema_decay: float = 0.999,
         freeze_backbone_steps: int = 0,
+        log_every: int = 50,
         **kwargs: Any,
     ) -> None:
         self.model = model
@@ -351,6 +353,7 @@ class RGSSMTrainer:
         self.label_smoothing = label_smoothing
         self.use_ema = use_ema
         self.freeze_backbone_steps = freeze_backbone_steps
+        self.log_every = max(1, log_every)
 
         self.device = device or (
             torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -396,14 +399,31 @@ class RGSSMTrainer:
         )
 
     def train(self) -> Dict[str, Any]:
-        """Execute the full pretraining run."""
-        log.info(
-            f"Starting training: max_steps={self.max_steps}, batch_size={self.batch_size}, "
-            f"device={self.device}, AMP={self.use_amp} ({self.amp_dtype})"
-        )
+        """Execute the full pretraining or fine-tuning run with real-time console status logging."""
+        total_params = sum(p.numel() for p in self.model.parameters())
+        trainable_params = sum(p.numel() for p in self.model.parameters() if p.requires_grad)
+        steps_per_epoch = max(1, len(self.train_dataset) // self.batch_size)
+        total_epochs = self.max_steps / steps_per_epoch
+
+        log.info("=" * 68)
+        log.info(f"  Training Run:     {self.task.upper()}")
+        log.info(f"  Total Steps:      {self.max_steps:,d} (~{total_epochs:.1f} epochs)")
+        log.info(f"  Batch Size:       {self.batch_size} ({steps_per_epoch:,d} batches/epoch)")
+        log.info(f"  Dataset Samples:  {len(self.train_dataset):,d} train" + (f", {len(self.val_dataset):,d} val" if self.val_dataset else ""))
+        log.info(f"  Model Parameters: {trainable_params:,d} trainable ({total_params:,d} total)")
+        log.info(f"  Compute Device:   {self.device} (AMP: {self.use_amp} {self.amp_dtype})")
+        log.info(f"  Peak LR:          {self.lr:.2e} (warmup: {self.warmup_steps} steps, {self.scheduler_type})")
+        log.info(f"  Console Logging:  every {self.log_every} steps | Eval: every {self.eval_every} steps")
+        log.info("=" * 68)
+
         train_loader = self._make_loader(self.train_dataset, shuffle=True)
         train_iter = iter(train_loader)
         tracker = MetricTracker()
+        window_tracker = MetricTracker()
+
+        t_start = time.time()
+        last_log_time = t_start
+        last_log_step = self.global_step
 
         while self.global_step < self.max_steps:
             try:
@@ -432,9 +452,8 @@ class RGSSMTrainer:
             ):
                 for p in self.model.backbone.parameters():
                     p.requires_grad = True
-                # Rebuild optimizer to include unfrozen parameters
                 self.optimizer = build_optimizer(self.model, lr=self.lr * 0.5, weight_decay=self.weight_decay)
-                log.info(f"Unfrozen backbone at step {self.global_step} (rebuilt optimizer with lr={self.lr * 0.5})")
+                log.info(f"[!] Unfrozen backbone at step {self.global_step} (rebuilt optimizer with lr={self.lr * 0.5:.2e})")
 
             metrics = train_step(
                 self.model,
@@ -456,29 +475,73 @@ class RGSSMTrainer:
 
             self.global_step += 1
             tracker.update(metrics)
+            window_tracker.update(metrics)
 
-            if self.tracker and self.global_step % 100 == 0:
+            # Periodic console training status print
+            if self.global_step == 1 or self.global_step % self.log_every == 0:
+                now = time.time()
+                elapsed_interval = max(now - last_log_time, 1e-4)
+                steps_interval = max(self.global_step - last_log_step, 1)
+                speed = steps_interval / elapsed_interval
+                current_lr = self.scheduler.get_last_lr()[0]
+                pct = (self.global_step / self.max_steps) * 100.0
+                epoch_num = self.global_step / steps_per_epoch
+
+                loss_val = window_tracker.get("loss")
+                acc_val = window_tracker.get("accuracy")
+                window_tracker.reset()
+
+                if "classification" in self.task:
+                    log.info(
+                        f"[Step {self.global_step:>5d}/{self.max_steps} ({pct:>5.1f}%) | Ep {epoch_num:.2f}] "
+                        f"Loss: {loss_val:.4f} | "
+                        f"Acc: {acc_val * 100:>5.1f}% | "
+                        f"LR: {current_lr:.2e} | "
+                        f"{speed:>4.1f} steps/s"
+                    )
+                else:
+                    log.info(
+                        f"[Step {self.global_step:>5d}/{self.max_steps} ({pct:>5.1f}%) | Ep {epoch_num:.2f}] "
+                        f"Loss: {loss_val:.4f} | "
+                        f"Acc: {acc_val * 100:>5.1f}% | "
+                        f"LR: {current_lr:.2e} | "
+                        f"{speed:>4.1f} steps/s"
+                    )
+
+                last_log_time = now
+                last_log_step = self.global_step
+
+            if self.tracker and self.global_step % self.log_every == 0:
                 current_lr = self.scheduler.get_last_lr()[0]
                 self.tracker.log(
                     {"train/loss": metrics["loss"], "train/accuracy": metrics["accuracy"], "train/lr": current_lr},
                     step=self.global_step,
                 )
 
+            # Evaluation interval
             if self.val_dataset is not None and self.global_step % self.eval_every == 0:
+                log.info(f"--- Evaluating at step {self.global_step}/{self.max_steps} on {len(self.val_dataset):,d} val graphs ---")
                 val_metrics = self.evaluate()
-                log.info(
-                    f"Step {self.global_step}/{self.max_steps} — "
-                    f"Train Loss: {tracker.get('loss'):.4f}, Train Acc: {tracker.get('accuracy'):.4f} | "
-                    f"Val Loss: {val_metrics['loss']:.4f}, Val Acc: {val_metrics['accuracy']:.4f}"
-                )
+                val_loss = val_metrics.get("loss", float("inf"))
+                val_acc = val_metrics.get("accuracy", 0.0)
+
+                if "classification" in self.task:
+                    log.info(
+                        f"  -> Validation Results | Val Loss: {val_loss:.4f} | "
+                        f"Val Accuracy: {val_acc * 100:>5.2f}% (Best: {max(self.best_val_acc, val_acc) * 100:>5.2f}%)"
+                    )
+                else:
+                    log.info(
+                        f"  -> Validation Results | Val Loss: {val_loss:.4f} | "
+                        f"Val Accuracy: {val_acc * 100:>5.2f}% (Best: {min(self.best_val_loss, val_loss):.4f})"
+                    )
+
                 if self.tracker:
                     self.tracker.log(
-                        {"val/loss": val_metrics["loss"], "val/accuracy": val_metrics["accuracy"]},
+                        {"val/loss": val_loss, "val/accuracy": val_acc},
                         step=self.global_step,
                     )
 
-                val_loss = val_metrics.get("loss", float("inf"))
-                val_acc = val_metrics.get("accuracy", 0.0)
                 # For classification, monitor accuracy primarily and loss secondarily
                 is_best = False
                 if "classification" in self.task:
@@ -497,11 +560,12 @@ class RGSSMTrainer:
                 if is_best:
                     self.patience_counter = 0
                     self.save_checkpoint("best.pt")
-                    log.info(f"[*] New best validation performance! (acc={val_acc:.4f}, loss={val_loss:.4f})")
+                    log.info(f"  [*] Saved new best checkpoint 'best.pt' (Val Acc: {val_acc * 100:.2f}%)")
                 else:
                     self.patience_counter += 1
+                    log.info(f"  Early stopping counter: {self.patience_counter}/{self.patience}")
                     if self.patience_counter >= self.patience:
-                        log.info(f"Early stopping triggered at step {self.global_step}")
+                        log.info(f"[!] Early stopping triggered at step {self.global_step} (patience={self.patience} reached)")
                         break
                 tracker.reset()
 
@@ -512,6 +576,7 @@ class RGSSMTrainer:
         return {
             "global_step": self.global_step,
             "best_val_loss": self.best_val_loss,
+            "best_val_acc": self.best_val_acc,
             "loss": tracker.get("loss"),
             "accuracy": tracker.get("accuracy"),
         }
