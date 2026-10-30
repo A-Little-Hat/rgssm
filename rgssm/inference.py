@@ -80,6 +80,7 @@ class RGSSMPredictor:
         expand: int = 2,
         dropout: float = 0.1,
         pooling_method: str = "attention",
+        graph_readout: str = "mean",
         device: Optional[torch.device] = None,
         label_names: Optional[Dict[int, str]] = None,
         **kwargs: Any,
@@ -103,7 +104,26 @@ class RGSSMPredictor:
             f"Loaded vocabs: {len(concept_vocab)} concepts, {len(relation_vocab)} relations"
         )
 
-        # Build model with the same architecture
+        device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        checkpoint = torch.load(checkpoint_path, map_location=device)
+        state_dict = checkpoint.get("model_state_dict", checkpoint)
+
+        # Auto-detect architecture dimensions from checkpoint if defaults provided
+        if "backbone.embedding.pos_embed.weight" in state_dict:
+            detected_dim = state_dict["backbone.embedding.pos_embed.weight"].shape[1]
+            if d_model != detected_dim:
+                d_model = detected_dim
+
+        layer_keys = [k for k in state_dict.keys() if "backbone.mamba_a.layers." in k]
+        if layer_keys:
+            detected_layers = max(int(k.split(".layers.")[1].split(".")[0]) for k in layer_keys) + 1
+            if n_layers != detected_layers:
+                n_layers = detected_layers
+
+        if any("task_head.readout" in k for k in state_dict.keys()):
+            graph_readout = "attention"
+
+        # Build model with the matching architecture
         model = build_rgssm(
             stage=stage,
             task=task,
@@ -117,13 +137,11 @@ class RGSSMPredictor:
             pooling_method=pooling_method,
             num_relations=len(relation_vocab),
             num_classes=num_classes,
+            graph_readout=graph_readout,
             **kwargs,
         )
 
-        # Load trained weights
-        device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        checkpoint = torch.load(checkpoint_path, map_location=device)
-        model.load_state_dict(checkpoint["model_state_dict"])
+        model.load_state_dict(state_dict)
         log.info(
             f"Loaded checkpoint from {checkpoint_path} "
             f"(step {checkpoint.get('global_step', '?')})"

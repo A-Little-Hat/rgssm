@@ -41,10 +41,14 @@ log = get_logger(__name__)
 def parse_args():
     parser = argparse.ArgumentParser(description="RGSSM Evaluation and Profiling Suite")
     parser.add_argument("--amr-dir", type=str, default=None, help="Path to AMR corpus file or directory")
-    parser.add_argument("--checkpoint", type=str, default=None, help="Path to trained model checkpoint (.pt)")
+    parser.add_argument("--checkpoint", type=str, default="checkpoints/best.pt", help="Path to trained model checkpoint (.pt)")
     parser.add_argument("--stage", type=str, default="C", choices=["A", "B", "C"], help="RGSSM model stage")
     parser.add_argument("--task", type=str, default="graph_classification", choices=["denoising", "graph_classification", "node_classification"], help="Task type")
     parser.add_argument("--num-classes", type=int, default=2, help="Number of classes for classification")
+    parser.add_argument("--d-model", type=int, default=None, help="Model hidden dimension")
+    parser.add_argument("--n-layers", type=int, default=None, help="Number of layers")
+    parser.add_argument("--graph-readout", type=str, default=None, choices=["mean", "attention"], help="Graph readout pooling")
+    parser.add_argument("--config", type=str, default=None, help="Named configuration profile (e.g. sst2)")
     parser.add_argument("--ablation", action="store_true", help="Run full cross-model ablation comparison")
     parser.add_argument("--profile", action="store_true", help="Run GPU latency and peak memory scaling sweep")
     parser.add_argument("--seed", type=int, default=42, help="Random seed")
@@ -91,11 +95,27 @@ def main() -> int:
 
     # 2. Load Evaluation Data
     if args.amr_dir:
-        log.info(f"Loading evaluation graphs from: {args.amr_dir}")
-        graphs = load_amr_corpus(args.amr_dir)
+        amr_path = Path(args.amr_dir)
+        if not amr_path.exists():
+            # Check for common SST-2 alias: eval.penman -> dev.penman
+            if "eval" in amr_path.name.lower():
+                alt = amr_path.parent / amr_path.name.lower().replace("eval", "dev")
+                if alt.exists():
+                    log.info(f"'{amr_path}' not found, using '{alt}' instead.")
+                    amr_path = alt
+                elif (Path("data/sst2/dev.penman")).exists():
+                    log.info(f"'{amr_path}' not found, using 'data/sst2/dev.penman' instead.")
+                    amr_path = Path("data/sst2/dev.penman")
+        log.info(f"Loading evaluation graphs from: {amr_path}")
+        graphs = load_amr_corpus(str(amr_path))
     else:
-        log.info("No --amr-dir specified, using built-in multi-reentrant sample graphs")
-        graphs = load_sample_graphs()
+        log.info("No --amr-dir specified, checking default data/sst2/dev.penman")
+        default_dev = Path("data/sst2/dev.penman")
+        if default_dev.exists():
+            graphs = load_amr_corpus(str(default_dev))
+        else:
+            log.info("Using built-in multi-reentrant sample graphs")
+            graphs = load_sample_graphs()
 
     log.info(f"Loaded {len(graphs)} graphs for evaluation.")
     concept_vocab = ConceptVocab.from_graphs(graphs)
@@ -156,6 +176,14 @@ def main() -> int:
         if args.task == "graph_classification":
             from rgssm.inference import RGSSMPredictor
 
+            extra_kwargs = {}
+            if args.d_model is not None:
+                extra_kwargs["d_model"] = args.d_model
+            if args.n_layers is not None:
+                extra_kwargs["n_layers"] = args.n_layers
+            if args.graph_readout is not None:
+                extra_kwargs["graph_readout"] = args.graph_readout
+
             predictor = RGSSMPredictor.from_checkpoint(
                 checkpoint_path=str(ckpt_path),
                 concept_vocab_path=str(c_vocab_file),
@@ -164,6 +192,7 @@ def main() -> int:
                 num_classes=args.num_classes,
                 stage=args.stage,
                 device=device,
+                **extra_kwargs,
             )
             results = predictor.predict_batch(graphs, batch_size=32)
             correct = sum(
