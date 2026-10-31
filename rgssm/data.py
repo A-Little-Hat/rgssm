@@ -11,8 +11,11 @@ Includes:
 
 from __future__ import annotations
 
+import functools
 import json
 import random
+import re
+import zlib
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -767,6 +770,68 @@ class ConceptVocab:
         return vocab
 
 
+@functools.lru_cache(maxsize=65536)
+def extract_morpheme_info(
+    concept_str: str,
+    num_ngram_buckets: int = 20000,
+    max_ngrams: int = 48,
+) -> Tuple[int, Tuple[int, ...]]:
+    """Extract PropBank sense suffix and character n-gram bucket hashes for a concept.
+
+    Decomposes AMR concepts (e.g. 'dispiriting-01' -> lemma 'dispiriting', sense 1;
+    'captivating' -> character 3..6-grams) for zero-OOV representation.
+
+    Returns:
+        sense_id: Integer sense suffix (0 if none, or 1..127 for PropBank frame index).
+        ngram_hashes: Tuple of integer bucket IDs in range [1, num_ngram_buckets - 1].
+    """
+    match = re.search(r"-(\d{2,3})$", concept_str)
+    if match:
+        sense_id = min(int(match.group(1)), 127)
+        lemma = concept_str[:match.start()]
+    else:
+        sense_id = 0
+        lemma = concept_str
+
+    marked = f"^{lemma}$"
+    L = len(marked)
+    ngram_ids = []
+    # Extract 3-to-6 character n-grams
+    for n in range(3, min(7, L + 1)):
+        for i in range(L - n + 1):
+            g = marked[i : i + n]
+            # CRC32 deterministic hash mapped to [1, num_ngram_buckets - 1] (0 is reserved for pad)
+            h = 1 + (zlib.crc32(g.encode("utf-8")) % (num_ngram_buckets - 1))
+            ngram_ids.append(h)
+
+    if not ngram_ids:
+        h = 1 + (zlib.crc32(marked.encode("utf-8")) % (num_ngram_buckets - 1))
+        ngram_ids.append(h)
+
+    return sense_id, tuple(ngram_ids[:max_ngrams])
+
+
+class MorphemeConceptVocab(ConceptVocab):
+    """Extended ConceptVocab that decomposes AMR concepts into base lemmas,
+    PropBank sense suffixes, and character n-gram hash buckets for zero-OOV generalization.
+    """
+
+    def __init__(self, num_ngram_buckets: int = 20000, max_ngrams: int = 48) -> None:
+        super().__init__()
+        self.num_ngram_buckets = num_ngram_buckets
+        self.max_ngrams = max_ngrams
+
+    def extract_morphemes(self, concept: str) -> Tuple[int, Tuple[int, ...]]:
+        return extract_morpheme_info(
+            concept_str=concept,
+            num_ngram_buckets=self.num_ngram_buckets,
+            max_ngrams=self.max_ngrams,
+        )
+
+
+ConceptVocab.extract_morphemes = staticmethod(extract_morpheme_info)
+
+
 class RelationVocab:
     """Maps relation labels to integer IDs."""
 
@@ -827,6 +892,8 @@ def collate_amr_batch(
     l_b_max = max(s.order_b_indices.shape[0] for s in samples)
 
     concept_ids = torch.zeros(batch_size, n_max, dtype=torch.long)
+    concept_sense_ids = torch.zeros(batch_size, n_max, dtype=torch.long)
+    concept_ngram_lens = torch.zeros(batch_size, n_max, dtype=torch.long)
     order_a = torch.zeros(batch_size, l_a_max, dtype=torch.long)
     order_b = torch.zeros(batch_size, l_b_max, dtype=torch.long)
     order_a_rel = torch.zeros(batch_size, l_a_max, dtype=torch.long)
@@ -842,6 +909,23 @@ def collate_amr_batch(
     bias_hop = torch.zeros(batch_size, n_max, dtype=torch.long)
     adj_matrix = torch.zeros(batch_size, n_max, n_max, dtype=torch.bool)
 
+    # First pass: collect concepts, morphemes, and determine max_k n-grams
+    sample_morphemes: List[List[Tuple[int, Tuple[int, ...]]]] = []
+    max_k = 1
+    for sample in samples:
+        n = min(sample.graph.num_nodes, n_max)
+        node_vars = list(sample.graph.nodes.keys())[:n]
+        m_list = []
+        for var in node_vars:
+            c_str = sample.graph.nodes[var].concept
+            s_id, ng_ids = extract_morpheme_info(c_str)
+            m_list.append((s_id, ng_ids))
+            if len(ng_ids) > max_k:
+                max_k = len(ng_ids)
+        sample_morphemes.append(m_list)
+
+    concept_ngram_ids = torch.zeros(batch_size, n_max, max_k, dtype=torch.long)
+
     for i, sample in enumerate(samples):
         n = min(sample.graph.num_nodes, n_max)
         node_vars = list(sample.graph.nodes.keys())[:n]
@@ -849,6 +933,13 @@ def collate_amr_batch(
 
         for j, var in enumerate(node_vars):
             concept_ids[i, j] = concept_vocab.encode(sample.graph.nodes[var].concept)
+            s_id, ng_ids = sample_morphemes[i][j]
+            concept_sense_ids[i, j] = s_id
+            k = len(ng_ids)
+            concept_ngram_lens[i, j] = k
+            if k > 0:
+                concept_ngram_ids[i, j, :k] = torch.tensor(ng_ids, dtype=torch.long)
+
             node = sample.graph.nodes[var]
             for child_var, _role in node.children:
                 if child_var in var_to_idx:
@@ -889,6 +980,9 @@ def collate_amr_batch(
 
     result = {
         "concept_ids": concept_ids,
+        "concept_sense_ids": concept_sense_ids,
+        "concept_ngram_ids": concept_ngram_ids,
+        "concept_ngram_lens": concept_ngram_lens,
         "order_a_indices": order_a,
         "order_b_indices": order_b,
         "order_a_relation_ids": order_a_rel,

@@ -18,12 +18,15 @@ from rgssm.data import (
     AMRSample,
     AMRDataset,
     ConceptVocab,
+    MorphemeConceptVocab,
+    extract_morpheme_info,
     RelationVocab,
     collate_amr_batch,
     generate_dual_traversal,
     load_sample_graphs,
 )
 from rgssm.models import (
+    NodeEmbedding,
     RelationalSequenceComposer,
     RGSSMBackbone,
     build_rgssm,
@@ -195,3 +198,201 @@ class TestCompositeBackboneIntegration:
 
         # Verify weights were updated by optimizer
         assert not torch.equal(composer.relation_embed.weight, initial_rel_weight)
+
+
+class TestMorphemeTokenization:
+    """Unit tests for AMR concept morpheme and subword extraction (Phase 2)."""
+
+    def test_extract_morpheme_info_frame(self):
+        """PropBank frame concepts are decomposed into lemma, sense suffix, and character n-grams."""
+        s_id, ng_ids = extract_morpheme_info("dispiriting-01")
+        assert s_id == 1
+        assert len(ng_ids) > 10
+        # Check all bucket IDs are valid within range [1, 19999]
+        for h in ng_ids:
+            assert 1 <= h < 20000
+
+    def test_extract_morpheme_info_unseen(self):
+        """Unseen test concept extracts sense 0 and rich character n-grams."""
+        s_id, ng_ids = extract_morpheme_info("unflinchingly")
+        assert s_id == 0
+        assert len(ng_ids) > 20
+        for h in ng_ids:
+            assert 1 <= h < 20000
+
+    def test_extract_morpheme_info_special(self):
+        """Special and attribute tokens are handled safely without crashing."""
+        for tok in ["-", "+", "<pad>", "<unk>", "", "1999"]:
+            s_id, ng_ids = extract_morpheme_info(tok)
+            assert isinstance(s_id, int)
+            assert len(ng_ids) >= 1
+
+    def test_morpheme_concept_vocab(self):
+        """MorphemeConceptVocab behaves as a ConceptVocab with extract_morphemes."""
+        graphs = load_sample_graphs()
+        vocab = MorphemeConceptVocab.from_graphs(graphs)
+        s_id, ng_ids = vocab.extract_morphemes("recommend-01")
+        assert s_id == 1
+        assert len(ng_ids) > 0
+
+
+class TestMorphemeNodeEmbedding:
+    """Unit and integration tests for morpheme-augmented NodeEmbedding (Phase 2)."""
+
+    def test_morpheme_node_embedding_shape(self):
+        B, N, D = 4, 10, 64
+        embedding = NodeEmbedding(
+            vocab_size=100,
+            d_model=D,
+            num_ngram_buckets=5000,
+            d_ngram=16,
+            use_morphemes=True,
+        )
+        concept_ids = torch.randint(1, 100, (B, N))
+        concept_sense_ids = torch.randint(0, 10, (B, N))
+        concept_ngram_ids = torch.randint(1, 5000, (B, N, 12))
+        concept_ngram_lens = torch.randint(1, 12, (B, N))
+
+        out = embedding(
+            concept_ids=concept_ids,
+            concept_ngram_ids=concept_ngram_ids,
+            concept_ngram_lens=concept_ngram_lens,
+            concept_sense_ids=concept_sense_ids,
+            add_pos=False,
+        )
+        assert out.shape == (B, N, D)
+        assert not torch.isnan(out).any()
+
+    def test_morpheme_gradient_flow(self):
+        B, N, D = 2, 5, 32
+        embedding = NodeEmbedding(
+            vocab_size=50,
+            d_model=D,
+            num_ngram_buckets=2000,
+            d_ngram=16,
+            use_morphemes=True,
+        )
+        concept_ids = torch.randint(1, 50, (B, N))
+        concept_sense_ids = torch.randint(1, 10, (B, N))
+        concept_ngram_ids = torch.randint(1, 2000, (B, N, 8))
+        concept_ngram_lens = torch.full((B, N), 8, dtype=torch.long)
+
+        out = embedding(
+            concept_ids=concept_ids,
+            concept_ngram_ids=concept_ngram_ids,
+            concept_ngram_lens=concept_ngram_lens,
+            concept_sense_ids=concept_sense_ids,
+            add_pos=False,
+        )
+        loss = (out * torch.randn_like(out)).sum()
+        loss.backward()
+
+        assert embedding.concept_embed.weight.grad is not None
+        assert embedding.ngram_embed.weight.grad is not None
+        assert embedding.sense_embed.weight.grad is not None
+        assert embedding.morpheme_proj.weight.grad is not None
+
+    def test_oov_resolution_cosine_similarity(self):
+        """Unseen words sharing morphological stems have high cosine similarity."""
+        import torch.nn.functional as F
+
+        D = 128
+        embedding = NodeEmbedding(
+            vocab_size=100,
+            d_model=D,
+            num_ngram_buckets=20000,
+            d_ngram=64,
+            use_morphemes=True,
+        )
+        embedding.eval()
+
+        def embed_single_concept(concept_str: str, force_unk: bool = True):
+            s_id, ng_ids = extract_morpheme_info(concept_str)
+            cid = 1 if force_unk else 5  # 1 is UNK_IDX
+            c_ids = torch.tensor([[cid]], dtype=torch.long)
+            s_ids = torch.tensor([[s_id]], dtype=torch.long)
+            ng_ids_t = torch.tensor([[ng_ids]], dtype=torch.long)
+            ng_lens = torch.tensor([[len(ng_ids)]], dtype=torch.long)
+            with torch.no_grad():
+                return embedding(
+                    concept_ids=c_ids,
+                    concept_ngram_ids=ng_ids_t,
+                    concept_ngram_lens=ng_lens,
+                    concept_sense_ids=s_ids,
+                    add_pos=False,
+                ).squeeze()
+
+        # Both unseen at test time -> both mapped to UNK_IDX
+        r_captivating = embed_single_concept("captivating-01", force_unk=True)
+        r_captivate = embed_single_concept("captivate-01", force_unk=True)
+        r_dispiriting = embed_single_concept("dispiriting-01", force_unk=True)
+
+        sim_related = F.cosine_similarity(r_captivating.unsqueeze(0), r_captivate.unsqueeze(0)).item()
+        sim_unrelated = F.cosine_similarity(r_captivating.unsqueeze(0), r_dispiriting.unsqueeze(0)).item()
+
+        # Shared n-grams ('^ca', 'cap', 'apt', 'pti', etc.) guarantee higher similarity
+        assert sim_related > sim_unrelated
+
+    def test_collate_emits_morpheme_tensors(self):
+        graphs = load_sample_graphs()
+        c_vocab = ConceptVocab.from_graphs(graphs)
+        r_vocab = RelationVocab.from_graphs(graphs)
+        dataset = AMRDataset(graphs)
+        samples = [dataset[i] for i in range(len(graphs))]
+        batch = collate_amr_batch(samples, c_vocab, r_vocab)
+
+        assert "concept_sense_ids" in batch
+        assert "concept_ngram_ids" in batch
+        assert "concept_ngram_lens" in batch
+
+        B = len(samples)
+        N_max = batch["concept_ids"].shape[1]
+        assert batch["concept_sense_ids"].shape == (B, N_max)
+        assert batch["concept_ngram_lens"].shape == (B, N_max)
+        assert batch["concept_ngram_ids"].shape[0] == B
+        assert batch["concept_ngram_ids"].shape[1] == N_max
+        assert batch["concept_ngram_ids"].ndim == 3  # (B, N, K)
+
+    def test_end_to_end_backbone_with_relational_and_morphemes(self):
+        """End-to-end forward/backward through full Stage C model with relational & morpheme embeddings."""
+        graphs = load_sample_graphs()
+        c_vocab = ConceptVocab.from_graphs(graphs)
+        r_vocab = RelationVocab.from_graphs(graphs)
+        dataset = AMRDataset(graphs)
+        samples = [dataset[i] for i in range(len(graphs))]
+        batch = collate_amr_batch(samples, c_vocab, r_vocab)
+
+        d_model = 64
+        model = build_rgssm(
+            stage="C",
+            task="graph_classification",
+            vocab_size=len(c_vocab),
+            d_model=d_model,
+            n_layers=2,
+            d_state=4,
+            d_conv=4,
+            expand=2,
+            dropout=0.0,
+            num_relations=len(r_vocab),
+            num_classes=2,
+            use_relational_composer=True,
+            use_morphemes=True,
+            d_ngram=16,
+        )
+        optimizer = build_optimizer(model, lr=1e-3, weight_decay=1e-2)
+
+        B = batch["concept_ids"].shape[0]
+        batch["labels"] = torch.randint(0, 2, (B,))
+
+        initial_ngram_w = model.backbone.embedding.ngram_embed.weight.clone()
+        initial_sense_w = model.backbone.embedding.sense_embed.weight.clone()
+        initial_rel_w = model.backbone.composer.relation_embed.weight.clone()
+
+        metrics = train_step(model, batch, optimizer, grad_clip=1.0)
+        assert "loss" in metrics
+        assert metrics["loss"] > 0
+
+        # Verify all submodules updated their parameters
+        assert not torch.equal(model.backbone.embedding.ngram_embed.weight, initial_ngram_w)
+        assert not torch.equal(model.backbone.embedding.sense_embed.weight, initial_sense_w)
+        assert not torch.equal(model.backbone.composer.relation_embed.weight, initial_rel_w)

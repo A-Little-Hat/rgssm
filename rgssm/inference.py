@@ -128,6 +128,10 @@ class RGSSMPredictor:
         if "use_relational_composer" in kwargs:
             use_relational_composer = kwargs.pop("use_relational_composer")
 
+        use_morphemes = any("backbone.embedding.ngram_embed" in k for k in state_dict.keys())
+        if "use_morphemes" in kwargs:
+            use_morphemes = kwargs.pop("use_morphemes")
+
         # Build model with the matching architecture
         model = build_rgssm(
             stage=stage,
@@ -144,6 +148,7 @@ class RGSSMPredictor:
             num_classes=num_classes,
             graph_readout=graph_readout,
             use_relational_composer=use_relational_composer,
+            use_morphemes=use_morphemes,
             **kwargs,
         )
 

@@ -36,13 +36,13 @@
   - [x] Confirm all existing tests (123 total) pass with 100% success without regression.
 
 ### Phase 2: Native Subword & Morpheme Tokenization (0% OOV)
-- [ ] **Vocab & Extraction (`rgssm/data.py`)**:
-  - [ ] Implement PropBank sense suffix parser (`re.split(r'-(\d+)$')`).
-  - [ ] Implement character n-gram extractor ($n \in [3, 6]$) and bucket hashing.
-  - [ ] Build `MorphemeConceptVocab` supporting zero-OOV fallback.
-- [ ] **Embedding Layer (`rgssm/models.py`)**:
-  - [ ] Integrate n-gram hash lookup table and sense embedding table into `NodeEmbedding`.
-  - [ ] Test OOV coverage: ensure 844 test concepts yield rich vectors instead of `<unk>`.
+- [x] **Vocab & Extraction (`rgssm/data.py`)**:
+  - [x] Implement PropBank sense suffix parser (`re.search(r'-(\d{2,3})$')`).
+  - [x] Implement character n-gram extractor ($n \in [3, 6]$) and CRC32 bucket hashing ($M=20,000$).
+  - [x] Build `MorphemeConceptVocab` and `extract_morpheme_info` supporting zero-OOV fallback.
+- [x] **Embedding Layer (`rgssm/models.py`)**:
+  - [x] Integrate n-gram hash lookup table and sense embedding table into `NodeEmbedding`.
+  - [x] Test OOV coverage: ensure unseen test concepts yield rich vectors and high cosine similarity with morphological stems.
 
 ### Phase 3: Anti-Overfitting Suite (R-Drop & DropEdge)
 - [ ] **R-Drop Loss (`rgssm/training.py`)**:

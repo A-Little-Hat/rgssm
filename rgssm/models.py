@@ -586,20 +586,79 @@ class RelationalSequenceComposer(nn.Module):
 
 
 class NodeEmbedding(nn.Module):
-    """Embeds concept token IDs and optionally adds learned positional encodings."""
+    """Embeds concept token IDs, character n-grams, and PropBank sense suffixes.
 
-    def __init__(self, vocab_size: int, d_model: int, max_nodes: int = 512) -> None:
+    e_concept(C) = W_e [ E_concept(v) || (1 / |N|) sum_g E_ngram(hash(g)) ] + E_sense(s)
+    """
+
+    def __init__(
+        self,
+        vocab_size: int,
+        d_model: int,
+        max_nodes: int = 512,
+        num_ngram_buckets: int = 20000,
+        d_ngram: Optional[int] = None,
+        max_senses: int = 128,
+        use_morphemes: bool = True,
+    ) -> None:
         super().__init__()
+        self.d_model = d_model
+        self.vocab_size = vocab_size
+        self.use_morphemes = use_morphemes
+        self.num_ngram_buckets = num_ngram_buckets
+        self.d_ngram = d_ngram if d_ngram is not None else min(64, max(16, d_model // 4))
+
         self.concept_embed = nn.Embedding(vocab_size, d_model, padding_idx=0)
         self.pos_embed = nn.Embedding(max_nodes, d_model)
+
+        if self.use_morphemes:
+            self.ngram_embed = nn.Embedding(num_ngram_buckets, self.d_ngram, padding_idx=0)
+            self.ngram_norm = nn.LayerNorm(self.d_ngram)
+            self.sense_embed = nn.Embedding(max_senses, d_model, padding_idx=0)
+            self.morpheme_proj = nn.Linear(d_model + self.d_ngram, d_model)
+        else:
+            self.ngram_embed = None
+            self.ngram_norm = None
+            self.sense_embed = None
+            self.morpheme_proj = None
+
         self.norm = nn.LayerNorm(d_model)
 
-    def forward(self, concept_ids: torch.Tensor, add_pos: bool = True) -> torch.Tensor:
+    def forward(
+        self,
+        concept_ids: torch.Tensor,
+        concept_ngram_ids: Optional[torch.Tensor] = None,
+        concept_ngram_lens: Optional[torch.Tensor] = None,
+        concept_sense_ids: Optional[torch.Tensor] = None,
+        add_pos: bool = True,
+    ) -> torch.Tensor:
         B, N = concept_ids.shape
         emb = self.concept_embed(concept_ids)
+
+        if self.use_morphemes and concept_ngram_ids is not None and self.ngram_embed is not None:
+            # concept_ngram_ids: (B, N, K)
+            ng_embs = self.ngram_embed(concept_ngram_ids)  # (B, N, K, d_ngram)
+            ng_mask = (concept_ngram_ids != 0).unsqueeze(-1).float()
+            ng_sum = (ng_embs * ng_mask).sum(dim=2)  # (B, N, d_ngram)
+            if concept_ngram_lens is not None:
+                denom = concept_ngram_lens.unsqueeze(-1).clamp(min=1).float()
+            else:
+                denom = ng_mask.sum(dim=2).clamp(min=1.0)
+            ng_mean = ng_sum / denom
+            if self.ngram_norm is not None:
+                ng_mean = self.ngram_norm(ng_mean)
+
+            fused = torch.cat([emb, ng_mean], dim=-1)
+            emb = self.morpheme_proj(fused)
+
+            if concept_sense_ids is not None and self.sense_embed is not None:
+                sense_ids = concept_sense_ids.clamp(0, self.sense_embed.num_embeddings - 1)
+                emb = emb + self.sense_embed(sense_ids)
+
         if add_pos:
             positions = torch.arange(N, device=concept_ids.device).unsqueeze(0).expand(B, -1)
             emb = emb + self.pos_embed(positions)
+
         return self.norm(emb)
 
 
@@ -624,6 +683,10 @@ class RGSSMBackbone(nn.Module):
         num_relations: int = 128,
         bias_hidden: int = 64,
         use_relational_composer: bool = True,
+        use_morphemes: bool = True,
+        num_ngram_buckets: int = 20000,
+        d_ngram: Optional[int] = None,
+        max_senses: int = 128,
         **kwargs: Any,
     ) -> None:
         super().__init__()
@@ -631,8 +694,17 @@ class RGSSMBackbone(nn.Module):
         self.stage = stage.upper()
         assert self.stage in ("A", "B", "C"), f"Stage must be 'A', 'B', or 'C', got {stage!r}"
         self.use_relational_composer = use_relational_composer
+        self.use_morphemes = use_morphemes
 
-        self.embedding = NodeEmbedding(vocab_size, d_model, max_nodes)
+        self.embedding = NodeEmbedding(
+            vocab_size=vocab_size,
+            d_model=d_model,
+            max_nodes=max_nodes,
+            num_ngram_buckets=num_ngram_buckets,
+            d_ngram=d_ngram,
+            max_senses=max_senses,
+            use_morphemes=use_morphemes,
+        )
         if self.use_relational_composer:
             self.composer = RelationalSequenceComposer(
                 d_model=d_model,
@@ -708,6 +780,9 @@ class RGSSMBackbone(nn.Module):
         order_b_depths: Optional[torch.Tensor] = None,
         order_a_positions: Optional[torch.Tensor] = None,
         order_b_positions: Optional[torch.Tensor] = None,
+        concept_sense_ids: Optional[torch.Tensor] = None,
+        concept_ngram_ids: Optional[torch.Tensor] = None,
+        concept_ngram_lens: Optional[torch.Tensor] = None,
         reentrant_mask: Optional[torch.Tensor] = None,
         bias_num_alternates: Optional[torch.Tensor] = None,
         bias_relation_indices: Optional[torch.Tensor] = None,
@@ -717,7 +792,13 @@ class RGSSMBackbone(nn.Module):
     ) -> torch.Tensor:
         B, N = concept_ids.shape
         add_pos = not self.use_relational_composer
-        node_emb = self.embedding(concept_ids, add_pos=add_pos)
+        node_emb = self.embedding(
+            concept_ids=concept_ids,
+            concept_ngram_ids=concept_ngram_ids,
+            concept_ngram_lens=concept_ngram_lens,
+            concept_sense_ids=concept_sense_ids,
+            add_pos=add_pos,
+        )
 
         # Order A scan
         seq_a = self._gather_sequence(node_emb, order_a_indices)
@@ -796,6 +877,10 @@ def build_rgssm(
     num_classes: int = 10,
     graph_readout: str = "mean",
     use_relational_composer: bool = True,
+    use_morphemes: bool = True,
+    num_ngram_buckets: int = 20000,
+    d_ngram: Optional[int] = None,
+    max_senses: int = 128,
     **kwargs: Any,
 ) -> RGSSM:
     """Factory function for building complete RGSSM models.
@@ -804,6 +889,7 @@ def build_rgssm(
         graph_readout: 'mean' for standard mean pooling, 'attention' for learned
                        attention readout (only affects graph_classification task).
         use_relational_composer: Whether to compose relation, depth, and sequence position embeddings.
+        use_morphemes: Whether to use subword morpheme tokenization for zero-OOV.
     """
     backbone = RGSSMBackbone(
         d_model=d_model,
@@ -817,6 +903,10 @@ def build_rgssm(
         pooling_method=pooling_method,
         num_relations=num_relations,
         use_relational_composer=use_relational_composer,
+        use_morphemes=use_morphemes,
+        num_ngram_buckets=num_ngram_buckets,
+        d_ngram=d_ngram,
+        max_senses=max_senses,
         **kwargs,
     )
 
