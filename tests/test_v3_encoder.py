@@ -31,7 +31,7 @@ from rgssm.models import (
     RGSSMBackbone,
     build_rgssm,
 )
-from rgssm.training import train_step, build_optimizer
+from rgssm.training import train_step, build_optimizer, compute_rdrop_loss, RGSSMTrainer
 
 
 class TestRelationalSequenceComposer:
@@ -396,3 +396,149 @@ class TestMorphemeNodeEmbedding:
         assert not torch.equal(model.backbone.embedding.ngram_embed.weight, initial_ngram_w)
         assert not torch.equal(model.backbone.embedding.sense_embed.weight, initial_sense_w)
         assert not torch.equal(model.backbone.composer.relation_embed.weight, initial_rel_w)
+
+
+class TestRDropLoss:
+    """Unit tests for symmetric KL R-Drop consistency regularization (Phase 3)."""
+
+    def test_compute_rdrop_loss_identical_logits(self):
+        """When logits_1 == logits_2, symmetric KL penalty is identically zero."""
+        B, C = 8, 2
+        logits = torch.randn(B, C)
+        targets = torch.randint(0, C, (B,))
+
+        total_loss, ce_loss, kl_loss = compute_rdrop_loss(logits, logits, targets, alpha=2.0)
+        assert abs(kl_loss.item()) < 1e-6
+        assert torch.isclose(total_loss, ce_loss, atol=1e-5)
+
+    def test_compute_rdrop_loss_different_logits(self):
+        """When logits differ, symmetric KL penalty is positive and scales with alpha."""
+        B, C = 8, 2
+        logits_1 = torch.randn(B, C)
+        logits_2 = torch.randn(B, C)
+        targets = torch.randint(0, C, (B,))
+
+        loss_a1, _, kl_1 = compute_rdrop_loss(logits_1, logits_2, targets, alpha=1.0)
+        loss_a5, _, kl_5 = compute_rdrop_loss(logits_1, logits_2, targets, alpha=5.0)
+
+        assert kl_1.item() > 0
+        assert torch.isclose(kl_1, kl_5)
+        assert loss_a5.item() > loss_a1.item()
+
+    def test_compute_rdrop_gradients_flow_to_both(self):
+        """Gradients flow back into both sub-network logits."""
+        B, C = 4, 2
+        logits_1 = torch.randn(B, C, requires_grad=True)
+        logits_2 = torch.randn(B, C, requires_grad=True)
+        targets = torch.randint(0, C, (B,))
+
+        loss, _, _ = compute_rdrop_loss(logits_1, logits_2, targets, alpha=2.0)
+        loss.backward()
+
+        assert logits_1.grad is not None
+        assert logits_2.grad is not None
+        assert logits_1.grad.abs().sum() > 0
+        assert logits_2.grad.abs().sum() > 0
+
+    def test_compute_rdrop_with_label_smoothing_and_mask(self):
+        """R-Drop works seamlessly with label smoothing and token-level masking."""
+        B, N, C = 3, 5, 10
+        logits_1 = torch.randn(B, N, C, requires_grad=True)
+        logits_2 = torch.randn(B, N, C, requires_grad=True)
+        targets = torch.randint(0, C, (B, N))
+        mask = torch.tensor([[True, True, False, False, False],
+                             [True, True, True, False, False],
+                             [True, False, False, False, False]])
+
+        loss, ce, kl = compute_rdrop_loss(
+            logits_1, logits_2, targets, alpha=2.0, label_smoothing=0.1, mask=mask
+        )
+        assert not torch.isnan(loss)
+        assert loss > 0
+        loss.backward()
+        assert logits_1.grad is not None
+
+
+class TestDropEdge:
+    """Unit tests for DropEdge graph and relation augmentation (Phase 3)."""
+
+    def test_dropedge_collate_drops_relations_and_edges(self):
+        """High dropedge rate stochastically masks non-root relations and adjacency edges."""
+        graphs = load_sample_graphs()
+        c_vocab = ConceptVocab.from_graphs(graphs)
+        r_vocab = RelationVocab.from_graphs(graphs)
+        dataset = AMRDataset(graphs)
+        samples = [dataset[i] for i in range(len(graphs))]
+
+        clean_batch = collate_amr_batch(samples, c_vocab, r_vocab, dropedge_rate=0.0)
+        dropped_batch = collate_amr_batch(samples, c_vocab, r_vocab, dropedge_rate=0.8)
+
+        # Adjacency edges should be fewer in dropped batch
+        clean_edges = clean_batch["adjacency_matrix"].sum().item()
+        dropped_edges = dropped_batch["adjacency_matrix"].sum().item()
+        assert dropped_edges < clean_edges
+
+        # Relations: step 0 (root) should be preserved, while some step t > 0 are masked to UNK
+        unk_idx = r_vocab.encode("<unk>")
+        clean_unks = (clean_batch["order_a_relation_ids"][:, 1:] == unk_idx).sum().item()
+        dropped_unks = (dropped_batch["order_a_relation_ids"][:, 1:] == unk_idx).sum().item()
+        assert dropped_unks > clean_unks
+
+    def test_dropedge_zero_rate_intact(self):
+        """dropedge_rate=0.0 preserves all edges and relations exactly."""
+        graphs = load_sample_graphs()
+        c_vocab = ConceptVocab.from_graphs(graphs)
+        r_vocab = RelationVocab.from_graphs(graphs)
+        dataset = AMRDataset(graphs)
+        samples = [dataset[i] for i in range(len(graphs))]
+
+        batch1 = collate_amr_batch(samples, c_vocab, r_vocab, dropedge_rate=0.0)
+        batch2 = collate_amr_batch(samples, c_vocab, r_vocab, dropedge_rate=0.0)
+        assert torch.equal(batch1["adjacency_matrix"], batch2["adjacency_matrix"])
+        assert torch.equal(batch1["order_a_relation_ids"], batch2["order_a_relation_ids"])
+
+
+class TestAntiOverfittingIntegration:
+    """Integration test verifying train_step with R-Drop and DropEdge."""
+
+    def test_train_step_with_rdrop(self):
+        graphs = load_sample_graphs()
+        c_vocab = ConceptVocab.from_graphs(graphs)
+        r_vocab = RelationVocab.from_graphs(graphs)
+        dataset = AMRDataset(graphs)
+        samples = [dataset[i] for i in range(len(graphs))]
+        batch = collate_amr_batch(samples, c_vocab, r_vocab, dropedge_rate=0.1)
+
+        d_model = 64
+        model = build_rgssm(
+            stage="C",
+            task="graph_classification",
+            vocab_size=len(c_vocab),
+            d_model=d_model,
+            n_layers=2,
+            d_state=4,
+            d_conv=4,
+            expand=2,
+            dropout=0.3,  # Dropout active for R-Drop stochasticity
+            num_relations=len(r_vocab),
+            num_classes=2,
+        )
+        optimizer = build_optimizer(model, lr=1e-3, weight_decay=0.10)
+        batch["labels"] = torch.randint(0, 2, (batch["concept_ids"].shape[0],))
+
+        metrics = train_step(
+            model,
+            batch,
+            optimizer,
+            use_rdrop=True,
+            rdrop_alpha=2.0,
+            label_smoothing=0.15,
+        )
+
+        assert "loss" in metrics
+        assert "ce_loss" in metrics
+        assert "kl_loss" in metrics
+        assert "accuracy" in metrics
+        assert metrics["loss"] > 0
+        assert metrics["ce_loss"] > 0
+        assert metrics["kl_loss"] >= 0

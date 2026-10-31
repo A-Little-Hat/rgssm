@@ -1,4 +1,4 @@
-﻿"""
+"""
 Training loop, metrics, AMP mixed-precision, and optimization utilities for RGSSM.
 """
 
@@ -167,8 +167,57 @@ def build_scheduler(
 
 
 # ---------------------------------------------------------------------------
-# Single-Step Functions
+# Single-Step Functions & R-Drop Regularization
 # ---------------------------------------------------------------------------
+
+def compute_rdrop_loss(
+    logits_1: torch.Tensor,
+    logits_2: torch.Tensor,
+    targets: torch.Tensor,
+    alpha: float = 2.0,
+    label_smoothing: float = 0.0,
+    mask: Optional[torch.Tensor] = None,
+) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Compute symmetric Kullback-Leibler R-Drop consistency regularization loss.
+
+    L_total = 0.5 * (L_CE,1 + L_CE,2) + (alpha / 2) * (D_KL(P_1 || P_2) + D_KL(P_2 || P_1))
+
+    Args:
+        logits_1: (B, C) or (B, N, C) logits from forward pass 1.
+        logits_2: (B, C) or (B, N, C) logits from forward pass 2.
+        targets: Target labels or token IDs.
+        alpha: Weight for the symmetric KL consistency penalty (default: 2.0).
+        label_smoothing: Cross-entropy label smoothing epsilon.
+        mask: Optional boolean mask for sequence/node level targets.
+
+    Returns:
+        total_loss, ce_loss, kl_loss
+    """
+    if mask is not None:
+        l1 = logits_1[mask]
+        l2 = logits_2[mask]
+        t = targets[mask]
+    else:
+        l1 = logits_1
+        l2 = logits_2
+        t = targets
+
+    ce_1 = F.cross_entropy(l1, t, label_smoothing=label_smoothing)
+    ce_2 = F.cross_entropy(l2, t, label_smoothing=label_smoothing)
+    ce_loss = 0.5 * (ce_1 + ce_2)
+
+    p1 = F.log_softmax(l1, dim=-1)
+    p2 = F.log_softmax(l2, dim=-1)
+    q1 = F.softmax(l1, dim=-1)
+    q2 = F.softmax(l2, dim=-1)
+
+    kl_1 = F.kl_div(p1, q2, reduction="batchmean")
+    kl_2 = F.kl_div(p2, q1, reduction="batchmean")
+    kl_loss = 0.5 * (kl_1 + kl_2)
+
+    total_loss = ce_loss + alpha * kl_loss
+    return total_loss, ce_loss, kl_loss
+
 
 def train_step(
     model: nn.Module,
@@ -180,9 +229,11 @@ def train_step(
     amp_dtype: torch.dtype = torch.float16,
     step_idx: Optional[int] = None,
     label_smoothing: float = 0.0,
+    use_rdrop: bool = False,
+    rdrop_alpha: float = 2.0,
     **kwargs: Any,
 ) -> Dict[str, float]:
-    """Execute a single forward-backward-optimizer step with AMP support."""
+    """Execute a single forward-backward-optimizer step with AMP and R-Drop support."""
     model.train()
     device = next(model.parameters()).device
     batch_dev = {k: v.to(device) if isinstance(v, torch.Tensor) else v for k, v in batch.items()}
@@ -197,19 +248,36 @@ def train_step(
     )
 
     with amp_context:
-        logits = model(**batch_dev)
-
-        if "labels" in batch_dev:
-            # Graph classification mode
-            labels = batch_dev["labels"]
-            loss = F.cross_entropy(logits, labels, label_smoothing=label_smoothing)
+        if use_rdrop:
+            logits_1 = model(**batch_dev)
+            logits_2 = model(**batch_dev)
+            if "labels" in batch_dev:
+                labels = batch_dev["labels"]
+                loss, ce_loss, kl_loss = compute_rdrop_loss(
+                    logits_1, logits_2, labels, alpha=rdrop_alpha, label_smoothing=label_smoothing
+                )
+            else:
+                targets = batch_dev["target_ids"]
+                mask = batch_dev.get("corruption_mask")
+                if mask is None or mask.sum() == 0:
+                    mask = batch_dev.get("padding_mask", torch.ones_like(targets, dtype=torch.bool))
+                loss, ce_loss, kl_loss = compute_rdrop_loss(
+                    logits_1, logits_2, targets, alpha=rdrop_alpha, label_smoothing=label_smoothing, mask=mask
+                )
+            logits = 0.5 * (logits_1 + logits_2)
         else:
-            # Denoising mode
-            targets = batch_dev["target_ids"]
-            mask = batch_dev.get("corruption_mask")
-            if mask is None or mask.sum() == 0:
-                mask = batch_dev.get("padding_mask", torch.ones_like(targets, dtype=torch.bool))
-            loss = F.cross_entropy(logits[mask], targets[mask], label_smoothing=label_smoothing)
+            logits = model(**batch_dev)
+            if "labels" in batch_dev:
+                # Graph classification mode
+                labels = batch_dev["labels"]
+                loss = F.cross_entropy(logits, labels, label_smoothing=label_smoothing)
+            else:
+                # Denoising mode
+                targets = batch_dev["target_ids"]
+                mask = batch_dev.get("corruption_mask")
+                if mask is None or mask.sum() == 0:
+                    mask = batch_dev.get("padding_mask", torch.ones_like(targets, dtype=torch.bool))
+                loss = F.cross_entropy(logits[mask], targets[mask], label_smoothing=label_smoothing)
 
     with torch.no_grad():
         if "labels" in batch_dev:
@@ -237,7 +305,11 @@ def train_step(
             torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
         optimizer.step()
 
-    return {"loss": loss.item(), "accuracy": acc}
+    metrics = {"loss": loss.item(), "accuracy": acc}
+    if use_rdrop:
+        metrics["ce_loss"] = ce_loss.item()
+        metrics["kl_loss"] = kl_loss.item()
+    return metrics
 
 
 @torch.no_grad()
@@ -326,6 +398,9 @@ class RGSSMTrainer:
         ema_decay: float = 0.999,
         freeze_backbone_steps: int = 0,
         log_every: int = 50,
+        use_rdrop: bool = False,
+        rdrop_alpha: float = 2.0,
+        dropedge: float = 0.0,
         **kwargs: Any,
     ) -> None:
         self.model = model
@@ -354,6 +429,9 @@ class RGSSMTrainer:
         self.use_ema = use_ema
         self.freeze_backbone_steps = freeze_backbone_steps
         self.log_every = max(1, log_every)
+        self.use_rdrop = use_rdrop
+        self.rdrop_alpha = rdrop_alpha
+        self.dropedge = dropedge
 
         self.device = device or (
             torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -385,9 +463,14 @@ class RGSSMTrainer:
         self.best_val_acc = 0.0
         self.patience_counter = 0
 
-    def _make_loader(self, dataset: AMRDataset, shuffle: bool = True) -> DataLoader:
+    def _make_loader(self, dataset: AMRDataset, shuffle: bool = True, dropedge_rate: float = 0.0) -> DataLoader:
         def collate_fn(samples):
-            return collate_amr_batch(samples, self.concept_vocab, self.relation_vocab)
+            return collate_amr_batch(
+                samples,
+                self.concept_vocab,
+                self.relation_vocab,
+                dropedge_rate=dropedge_rate,
+            )
 
         return DataLoader(
             dataset,
@@ -416,7 +499,7 @@ class RGSSMTrainer:
         log.info(f"  Console Logging:  every {self.log_every} steps | Eval: every {self.eval_every} steps")
         log.info("=" * 68)
 
-        train_loader = self._make_loader(self.train_dataset, shuffle=True)
+        train_loader = self._make_loader(self.train_dataset, shuffle=True, dropedge_rate=self.dropedge)
         train_iter = iter(train_loader)
         tracker = MetricTracker()
         window_tracker = MetricTracker()
@@ -429,7 +512,7 @@ class RGSSMTrainer:
             try:
                 batch = next(train_iter)
             except StopIteration:
-                train_loader = self._make_loader(self.train_dataset, shuffle=True)
+                train_loader = self._make_loader(self.train_dataset, shuffle=True, dropedge_rate=self.dropedge)
                 train_iter = iter(train_loader)
                 batch = next(train_iter)
 
@@ -464,6 +547,8 @@ class RGSSMTrainer:
                 use_amp=self.use_amp,
                 amp_dtype=self.amp_dtype,
                 label_smoothing=self.label_smoothing,
+                use_rdrop=self.use_rdrop,
+                rdrop_alpha=self.rdrop_alpha,
             )
 
             if self.ema is not None:

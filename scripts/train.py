@@ -204,6 +204,9 @@ def main() -> int:
         use_ema=getattr(typed.training, "use_ema", False),
         ema_decay=getattr(typed.training, "ema_decay", 0.999),
         freeze_backbone_steps=getattr(getattr(typed, "pretrain", None), "freeze_backbone_steps", 0),
+        use_rdrop=getattr(typed.training, "use_rdrop", False),
+        rdrop_alpha=getattr(typed.training, "rdrop_alpha", 2.0),
+        dropedge=getattr(typed.training, "dropedge", 0.0),
     )
 
     final_metrics = trainer.train()

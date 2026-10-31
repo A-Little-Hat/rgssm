@@ -884,8 +884,9 @@ def collate_amr_batch(
     concept_vocab: ConceptVocab,
     relation_vocab: RelationVocab,
     max_nodes: int = 512,
+    dropedge_rate: float = 0.0,
 ) -> Dict[str, torch.Tensor]:
-    """Collate AMRSamples into batched tensor dictionary."""
+    """Collate AMRSamples into batched tensor dictionary with optional DropEdge augmentation."""
     batch_size = len(samples)
     n_max = min(max(s.graph.num_nodes for s in samples), max_nodes)
     l_a_max = max(s.order_a_indices.shape[0] for s in samples)
@@ -944,8 +945,9 @@ def collate_amr_batch(
             for child_var, _role in node.children:
                 if child_var in var_to_idx:
                     ci = var_to_idx[child_var]
-                    adj_matrix[i, j, ci] = True
-                    adj_matrix[i, ci, j] = True
+                    if dropedge_rate <= 0.0 or random.random() >= dropedge_rate:
+                        adj_matrix[i, j, ci] = True
+                        adj_matrix[i, ci, j] = True
 
         la = sample.order_a_indices.shape[0]
         order_a[i, :la] = sample.order_a_indices.clamp(max=n - 1)
@@ -954,7 +956,10 @@ def collate_amr_batch(
             order_a_depths[i, :la] = sample.order_a_depths[:la]
         if sample.order_a_relation_labels is not None:
             for t, r_lbl in enumerate(sample.order_a_relation_labels[:la]):
-                order_a_rel[i, t] = relation_vocab.encode(r_lbl) if r_lbl is not None else relation_vocab.encode(":root")
+                if dropedge_rate > 0.0 and t > 0 and random.random() < dropedge_rate:
+                    order_a_rel[i, t] = relation_vocab.encode("<unk>")
+                else:
+                    order_a_rel[i, t] = relation_vocab.encode(r_lbl) if r_lbl is not None else relation_vocab.encode(":root")
 
         lb = sample.order_b_indices.shape[0]
         order_b[i, :lb] = sample.order_b_indices.clamp(max=n - 1)
@@ -963,7 +968,10 @@ def collate_amr_batch(
             order_b_depths[i, :lb] = sample.order_b_depths[:lb]
         if sample.order_b_relation_labels is not None:
             for t, r_lbl in enumerate(sample.order_b_relation_labels[:lb]):
-                order_b_rel[i, t] = relation_vocab.encode(r_lbl) if r_lbl is not None else relation_vocab.encode(":root")
+                if dropedge_rate > 0.0 and t > 0 and random.random() < dropedge_rate:
+                    order_b_rel[i, t] = relation_vocab.encode("<unk>")
+                else:
+                    order_b_rel[i, t] = relation_vocab.encode(r_lbl) if r_lbl is not None else relation_vocab.encode(":root")
 
         padding_mask[i, :n] = True
         reentrant_mask[i, :n] = sample.reentrant_mask[:n]
@@ -972,6 +980,8 @@ def collate_amr_batch(
         for j, var in enumerate(node_vars):
             if var in ri.alternate_paths:
                 paths = ri.alternate_paths[var]
+                if dropedge_rate > 0.0 and random.random() < dropedge_rate:
+                    paths = []
                 bias_num_alt[i, j] = len(paths)
                 if paths:
                     _, role, hops = paths[0]

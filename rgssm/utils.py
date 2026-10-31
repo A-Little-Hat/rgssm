@@ -236,6 +236,9 @@ class TrainingConfig:
     label_smoothing: float = 0.0  # Label smoothing for cross-entropy loss
     use_ema: bool = False  # Exponential Moving Average of model weights
     ema_decay: float = 0.999  # EMA decay rate
+    use_rdrop: bool = False  # R-Drop consistency regularization
+    rdrop_alpha: float = 2.0  # Weight for symmetric KL divergence penalty
+    dropedge: float = 0.0  # Stochastic edge/relation dropout rate
 
 
 @dataclass

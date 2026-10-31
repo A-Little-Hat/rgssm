@@ -22,7 +22,7 @@ model:
   d_conv: 4
   expand: 2
   n_layers: 4
-  dropout: 0.2
+  dropout: 0.3            # Increased to 0.3 for anti-overfitting
   stage: C                # Dual-traversal + reentrancy bias
 
 # ---------- Reentrancy Bias (Stage C) ----------
@@ -40,7 +40,7 @@ pooling:
 training:
   batch_size: 32            # 32 graphs per batch
   lr: 3.0e-4                # Optimal peak LR for stable Mamba convergence (prevents 1e-3 blowout)
-  weight_decay: 0.05        # L2 regularization
+  weight_decay: 0.10        # Increased to 0.10 for anti-overfitting
   scheduler: cosine
   warmup_steps: 300         # Linear warmup
   max_steps: 20000          # ~9.5 epochs
@@ -51,9 +51,12 @@ training:
   patience: 10              # Early stopping patience
   use_amp: true
   amp_dtype: fp16
-  label_smoothing: 0.1      # Soft targets to prevent overconfidence
+  label_smoothing: 0.15     # Soft targets to prevent overconfidence
   use_ema: true             # Exponential Moving Average of weights
   ema_decay: 0.995          # Balanced EMA decay rate
+  use_rdrop: true           # R-Drop consistency regularization against memorization
+  rdrop_alpha: 2.0          # Bidirectional KL penalty weight
+  dropedge: 0.10            # Stochastic edge/relation role dropout (p=0.10)
 
 # ---------- Task ----------
 task:

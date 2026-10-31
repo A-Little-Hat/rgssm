@@ -45,14 +45,14 @@
   - [x] Test OOV coverage: ensure unseen test concepts yield rich vectors and high cosine similarity with morphological stems.
 
 ### Phase 3: Anti-Overfitting Suite (R-Drop & DropEdge)
-- [ ] **R-Drop Loss (`rgssm/training.py`)**:
-  - [ ] Implement symmetric KL divergence loss function.
-  - [ ] Update `train_step` to execute dual forward passes with independent dropout masks.
-  - [ ] Add `training.use_rdrop` flag in `TrainingConfig` and `configs/sst2.yaml`.
-- [ ] **DropEdge (`rgssm/data.py`)**:
-  - [ ] Implement stochastic edge masking during training collation.
-- [ ] **Regularization Hyperparameters**:
-  - [ ] Set `dropout: 0.30`, `weight_decay: 0.10`, `label_smoothing: 0.15` in `configs/sst2.yaml`.
+- [x] **R-Drop Loss (`rgssm/training.py`)**:
+  - [x] Implement symmetric KL divergence loss function (`compute_rdrop_loss`).
+  - [x] Update `train_step` to execute dual forward passes with independent dropout masks.
+  - [x] Add `training.use_rdrop` flag in `TrainingConfig` and `configs/sst2.yaml`.
+- [x] **DropEdge (`rgssm/data.py`)**:
+  - [x] Implement stochastic edge, relation, and alternate path masking during training collation.
+- [x] **Regularization Hyperparameters**:
+  - [x] Set `dropout: 0.30`, `weight_decay: 0.10`, `label_smoothing: 0.15`, `use_rdrop: true`, `rdrop_alpha: 2.0`, `dropedge: 0.10` in `configs/sst2.yaml`.
 
 ### Phase 4: Cross-Stream Mamba Co-Scanning
 - [ ] **Layer-by-Layer Backbone (`rgssm/models.py`)**:

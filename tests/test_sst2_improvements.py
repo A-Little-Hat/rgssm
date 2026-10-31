@@ -146,8 +146,10 @@ class TestSST2ConfigLoading:
         assert typed.task.task == "graph_classification"
         assert typed.task.num_classes == 2
         assert typed.task.graph_readout == "attention"
-        assert typed.training.label_smoothing == 0.1
+        assert typed.training.label_smoothing in (0.1, 0.15)
         assert typed.training.use_ema is True
+        assert typed.training.use_rdrop is True
+        assert typed.training.dropedge == 0.10
 
 
 
