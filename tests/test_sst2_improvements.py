@@ -149,3 +149,30 @@ class TestSST2ConfigLoading:
         assert typed.training.label_smoothing == 0.1
         assert typed.training.use_ema is True
 
+
+
+class TestAttributePreservation:
+    """Verify that AMR attributes (such as :polarity - and constants) are preserved as graph nodes."""
+
+    def test_polarity_attribute_creates_node(self):
+        import penman
+        from rgssm.data import AMRGraph, generate_dual_traversal
+
+        pen = "(c / contain-01 :polarity - :ARG1 (w / wit))"
+        pg = penman.decode(pen)
+        graph = AMRGraph.from_penman_graph(pg)
+
+        concepts = [node.concept for node in graph.nodes.values()]
+        assert "-" in concepts, "Negative polarity '-' must be preserved as a node concept"
+        assert "contain-01" in concepts
+        assert "wit" in concepts
+
+        dt = generate_dual_traversal(graph)
+        order_a_concepts = [s.concept for s in dt.order_a.steps]
+        order_b_concepts = [s.concept for s in dt.order_b.steps]
+        assert "-" in order_a_concepts
+        assert "-" in order_b_concepts
+
+        # Verify entry edge role for polarity
+        attr_step = next(s for s in dt.order_a.steps if s.concept == "-")
+        assert attr_step.edge_label == ":polarity"

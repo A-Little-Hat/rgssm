@@ -147,6 +147,7 @@ class AMRGraph:
             if role == ":instance":
                 nodes[var] = AMRNode(variable=var, concept=concept)
 
+        attr_counter = 0
         for src, role, tgt in pg.triples:
             if role == ":instance":
                 continue
@@ -160,6 +161,12 @@ class AMRGraph:
             if actual_src in nodes and actual_tgt in nodes:
                 nodes[actual_src].add_child(actual_tgt, base_role)
                 nodes[actual_tgt].add_parent(actual_src, base_role)
+            elif actual_src in nodes and actual_tgt not in nodes:
+                attr_var = f"_attr_{attr_counter}"
+                attr_counter += 1
+                nodes[attr_var] = AMRNode(variable=attr_var, concept=str(tgt).strip('"'))
+                nodes[actual_src].add_child(attr_var, base_role)
+                nodes[attr_var].add_parent(actual_src, base_role)
 
         root = pg.top
         if root is None or root not in nodes:
@@ -222,6 +229,13 @@ class AMRGraph:
                         if child_var not in seen:
                             node.add_tree_child(child_var, role)
                             seen.add(child_var)
+
+        for var, node in self.nodes.items():
+            existing_tree = {c for c, _ in node.tree_children}
+            for child_var, role in node.children:
+                if child_var not in existing_tree:
+                    node.add_tree_child(child_var, role)
+                    existing_tree.add(child_var)
 
     @classmethod
     def from_penman_string(cls, amr_string: str, sentence: Optional[str] = None) -> AMRGraph:
