@@ -61,6 +61,7 @@ class RGSSMPredictor:
         self.relation_vocab = relation_vocab
         self.device = device or torch.device("cpu")
         self.label_names = label_names
+        self.include_attributes = ("-" in concept_vocab)
         self.model.to(self.device)
         self.model.eval()
 
@@ -158,7 +159,10 @@ class RGSSMPredictor:
     def _prepare_sample(self, amr_input: Union[str, AMRGraph]) -> AMRSample:
         """Convert a raw AMR string or AMRGraph into an AMRSample."""
         if isinstance(amr_input, str):
-            graph = AMRGraph.from_penman_string(amr_input)
+            graph = AMRGraph.from_penman_string(amr_input, include_attributes=self.include_attributes)
+        elif not self.include_attributes and getattr(amr_input, "penman_graph", None) is not None and any(v.startswith("_attr_") for v in amr_input.nodes):
+            graph = AMRGraph.from_penman_graph(amr_input.penman_graph, sentence=amr_input.sentence, include_attributes=False)
+            graph.label = getattr(amr_input, "label", None)
         else:
             graph = amr_input
         dt = generate_dual_traversal(graph)

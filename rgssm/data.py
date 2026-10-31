@@ -140,7 +140,7 @@ class AMRGraph:
         self.nx_graph = g
 
     @classmethod
-    def from_penman_graph(cls, pg: PenmanGraph, sentence: Optional[str] = None) -> AMRGraph:
+    def from_penman_graph(cls, pg: PenmanGraph, sentence: Optional[str] = None, include_attributes: bool = True) -> AMRGraph:
         """Construct an AMRGraph from a parsed penman.Graph."""
         nodes: Dict[str, AMRNode] = {}
         for var, role, concept in pg.triples:
@@ -161,7 +161,7 @@ class AMRGraph:
             if actual_src in nodes and actual_tgt in nodes:
                 nodes[actual_src].add_child(actual_tgt, base_role)
                 nodes[actual_tgt].add_parent(actual_src, base_role)
-            elif actual_src in nodes and actual_tgt not in nodes:
+            elif include_attributes and actual_src in nodes and actual_tgt not in nodes:
                 attr_var = f"_attr_{attr_counter}"
                 attr_counter += 1
                 nodes[attr_var] = AMRNode(variable=attr_var, concept=str(tgt).strip('"'))
@@ -233,15 +233,15 @@ class AMRGraph:
         for var, node in self.nodes.items():
             existing_tree = {c for c, _ in node.tree_children}
             for child_var, role in node.children:
-                if child_var not in existing_tree:
+                if child_var not in existing_tree and child_var.startswith("_attr_"):
                     node.add_tree_child(child_var, role)
                     existing_tree.add(child_var)
 
     @classmethod
-    def from_penman_string(cls, amr_string: str, sentence: Optional[str] = None) -> AMRGraph:
+    def from_penman_string(cls, amr_string: str, sentence: Optional[str] = None, include_attributes: bool = True) -> AMRGraph:
         """Parse a PENMAN string into an AMRGraph."""
         pg = penman.decode(amr_string)
-        return cls.from_penman_graph(pg, sentence=sentence)
+        return cls.from_penman_graph(pg, sentence=sentence, include_attributes=include_attributes)
 
 
 # ===========================================================================
@@ -544,11 +544,11 @@ def compute_corpus_stats(graphs: List[AMRGraph]) -> CorpusReentrancyStats:
 # Parsing, Datasets, Vocabularies, and Collation
 # ===========================================================================
 
-def parse_amr_string(amr_string: str, sentence: Optional[str] = None) -> AMRGraph:
-    return AMRGraph.from_penman_string(amr_string, sentence=sentence)
+def parse_amr_string(amr_string: str, sentence: Optional[str] = None, include_attributes: bool = True) -> AMRGraph:
+    return AMRGraph.from_penman_string(amr_string, sentence=sentence, include_attributes=include_attributes)
 
 
-def load_amr_corpus(filepath: str) -> List[AMRGraph]:
+def load_amr_corpus(filepath: str, include_attributes: bool = True) -> List[AMRGraph]:
     path = Path(filepath)
     if not path.exists():
         raise FileNotFoundError(f"AMR corpus path not found: {filepath}")
@@ -586,7 +586,7 @@ def load_amr_corpus(filepath: str) -> List[AMRGraph]:
                         label_str = pg.metadata.get("label")
                         label = int(label_str) if label_str is not None else None
                         try:
-                            g = AMRGraph.from_penman_graph(pg, sentence=sentence)
+                            g = AMRGraph.from_penman_graph(pg, sentence=sentence, include_attributes=include_attributes)
                             g.label = label
                             graphs.append(g)
                         except Exception as e:
