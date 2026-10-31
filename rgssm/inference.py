@@ -124,6 +124,10 @@ class RGSSMPredictor:
         if any("task_head.readout" in k for k in state_dict.keys()):
             graph_readout = "attention"
 
+        use_relational_composer = any("backbone.composer." in k for k in state_dict.keys())
+        if "use_relational_composer" in kwargs:
+            use_relational_composer = kwargs.pop("use_relational_composer")
+
         # Build model with the matching architecture
         model = build_rgssm(
             stage=stage,
@@ -139,10 +143,11 @@ class RGSSMPredictor:
             num_relations=len(relation_vocab),
             num_classes=num_classes,
             graph_readout=graph_readout,
+            use_relational_composer=use_relational_composer,
             **kwargs,
         )
 
-        model.load_state_dict(state_dict)
+        model.load_state_dict(state_dict, strict=False)
         log.info(
             f"Loaded checkpoint from {checkpoint_path} "
             f"(step {checkpoint.get('global_step', '?')})"

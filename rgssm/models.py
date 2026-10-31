@@ -521,8 +521,72 @@ class DenoisingHead(nn.Module):
 # Embeddings & Unified RGSSM Backbone
 # ===========================================================================
 
+class RelationalSequenceComposer(nn.Module):
+    """Composes node concept features with edge relation labels, hierarchy tree depth,
+    and traversal sequence step positions into the input state vector u_t.
+
+    u_t = LayerNorm(W_in [ e_concept(v_t) || e_rel(r_t) || e_depth(d_t) ] + P_t)
+    """
+
+    def __init__(
+        self,
+        d_model: int = 768,
+        num_relations: int = 128,
+        max_depth: int = 64,
+        max_seq_len: int = 512,
+        d_rel: Optional[int] = None,
+        d_depth: Optional[int] = None,
+        dropout: float = 0.1,
+    ) -> None:
+        super().__init__()
+        self.d_model = d_model
+        self.d_rel = d_rel if d_rel is not None else min(64, max(16, d_model // 4))
+        self.d_depth = d_depth if d_depth is not None else min(32, max(8, d_model // 8))
+
+        self.relation_embed = nn.Embedding(num_relations, self.d_rel, padding_idx=0)
+        self.depth_embed = nn.Embedding(max_depth + 1, self.d_depth)
+        self.step_pos_embed = nn.Embedding(max_seq_len, d_model)
+
+        self.proj = nn.Linear(d_model + self.d_rel + self.d_depth, d_model)
+        self.norm = nn.LayerNorm(d_model)
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(
+        self,
+        concept_seq: torch.Tensor,
+        relation_ids: Optional[torch.Tensor] = None,
+        depths: Optional[torch.Tensor] = None,
+        positions: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        B, L, D = concept_seq.shape
+        device = concept_seq.device
+
+        if relation_ids is None:
+            relation_ids = torch.zeros(B, L, dtype=torch.long, device=device)
+        else:
+            relation_ids = relation_ids.clamp(0, self.relation_embed.num_embeddings - 1)
+
+        if depths is None:
+            depths = torch.zeros(B, L, dtype=torch.long, device=device)
+        else:
+            depths = depths.clamp(0, self.depth_embed.num_embeddings - 1)
+
+        if positions is None:
+            positions = torch.arange(L, dtype=torch.long, device=device).unsqueeze(0).expand(B, -1)
+        else:
+            positions = positions.clamp(0, self.step_pos_embed.num_embeddings - 1)
+
+        rel_emb = self.relation_embed(relation_ids)
+        depth_emb = self.depth_embed(depths)
+        pos_emb = self.step_pos_embed(positions)
+
+        fused = torch.cat([concept_seq, rel_emb, depth_emb], dim=-1)
+        out = self.proj(fused) + pos_emb
+        return self.dropout(self.norm(out))
+
+
 class NodeEmbedding(nn.Module):
-    """Embeds concept token IDs and adds learned positional encodings."""
+    """Embeds concept token IDs and optionally adds learned positional encodings."""
 
     def __init__(self, vocab_size: int, d_model: int, max_nodes: int = 512) -> None:
         super().__init__()
@@ -530,10 +594,12 @@ class NodeEmbedding(nn.Module):
         self.pos_embed = nn.Embedding(max_nodes, d_model)
         self.norm = nn.LayerNorm(d_model)
 
-    def forward(self, concept_ids: torch.Tensor) -> torch.Tensor:
+    def forward(self, concept_ids: torch.Tensor, add_pos: bool = True) -> torch.Tensor:
         B, N = concept_ids.shape
-        positions = torch.arange(N, device=concept_ids.device).unsqueeze(0).expand(B, -1)
-        emb = self.concept_embed(concept_ids) + self.pos_embed(positions)
+        emb = self.concept_embed(concept_ids)
+        if add_pos:
+            positions = torch.arange(N, device=concept_ids.device).unsqueeze(0).expand(B, -1)
+            emb = emb + self.pos_embed(positions)
         return self.norm(emb)
 
 
@@ -550,19 +616,34 @@ class RGSSMBackbone(nn.Module):
         dropout: float = 0.1,
         vocab_size: int = 10000,
         max_nodes: int = 512,
+        max_depth: int = 64,
+        max_seq_len: int = 512,
         stage: str = "A",
         pooling_method: str = "attention",
         pooling_heads: int = 4,
         num_relations: int = 128,
         bias_hidden: int = 64,
+        use_relational_composer: bool = True,
         **kwargs: Any,
     ) -> None:
         super().__init__()
         self.d_model = d_model
         self.stage = stage.upper()
         assert self.stage in ("A", "B", "C"), f"Stage must be 'A', 'B', or 'C', got {stage!r}"
+        self.use_relational_composer = use_relational_composer
 
         self.embedding = NodeEmbedding(vocab_size, d_model, max_nodes)
+        if self.use_relational_composer:
+            self.composer = RelationalSequenceComposer(
+                d_model=d_model,
+                num_relations=num_relations,
+                max_depth=max_depth,
+                max_seq_len=max_seq_len,
+                dropout=dropout,
+            )
+        else:
+            self.composer = None
+
         self.mamba_a = StackedBidirectionalMamba(
             d_model=d_model,
             n_layers=n_layers,
@@ -621,6 +702,12 @@ class RGSSMBackbone(nn.Module):
         concept_ids: torch.Tensor,
         order_a_indices: torch.Tensor,
         order_b_indices: Optional[torch.Tensor] = None,
+        order_a_relation_ids: Optional[torch.Tensor] = None,
+        order_b_relation_ids: Optional[torch.Tensor] = None,
+        order_a_depths: Optional[torch.Tensor] = None,
+        order_b_depths: Optional[torch.Tensor] = None,
+        order_a_positions: Optional[torch.Tensor] = None,
+        order_b_positions: Optional[torch.Tensor] = None,
         reentrant_mask: Optional[torch.Tensor] = None,
         bias_num_alternates: Optional[torch.Tensor] = None,
         bias_relation_indices: Optional[torch.Tensor] = None,
@@ -629,10 +716,18 @@ class RGSSMBackbone(nn.Module):
         **kwargs: Any,
     ) -> torch.Tensor:
         B, N = concept_ids.shape
-        node_emb = self.embedding(concept_ids)
+        add_pos = not self.use_relational_composer
+        node_emb = self.embedding(concept_ids, add_pos=add_pos)
 
         # Order A scan
         seq_a = self._gather_sequence(node_emb, order_a_indices)
+        if self.composer is not None:
+            seq_a = self.composer(
+                seq_a,
+                relation_ids=order_a_relation_ids,
+                depths=order_a_depths,
+                positions=order_a_positions,
+            )
         reps_a = self.mamba_a(seq_a)
         node_reps_a = self._scatter_sequence(reps_a, order_a_indices, N)
 
@@ -641,6 +736,13 @@ class RGSSMBackbone(nn.Module):
 
         # Order B scan
         seq_b = self._gather_sequence(node_emb, order_b_indices)
+        if self.composer is not None:
+            seq_b = self.composer(
+                seq_b,
+                relation_ids=order_b_relation_ids,
+                depths=order_b_depths,
+                positions=order_b_positions,
+            )
         reentrancy_bias = None
         if self.stage == "C" and bias_num_alternates is not None:
             node_bias = self.bias_module(
@@ -693,6 +795,7 @@ def build_rgssm(
     num_relations: int = 128,
     num_classes: int = 10,
     graph_readout: str = "mean",
+    use_relational_composer: bool = True,
     **kwargs: Any,
 ) -> RGSSM:
     """Factory function for building complete RGSSM models.
@@ -700,6 +803,7 @@ def build_rgssm(
     Args:
         graph_readout: 'mean' for standard mean pooling, 'attention' for learned
                        attention readout (only affects graph_classification task).
+        use_relational_composer: Whether to compose relation, depth, and sequence position embeddings.
     """
     backbone = RGSSMBackbone(
         d_model=d_model,
@@ -712,6 +816,8 @@ def build_rgssm(
         stage=stage,
         pooling_method=pooling_method,
         num_relations=num_relations,
+        use_relational_composer=use_relational_composer,
+        **kwargs,
     )
 
     if task == "denoising":

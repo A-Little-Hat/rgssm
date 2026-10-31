@@ -640,6 +640,10 @@ class AMRSample:
     node_to_idx: Dict[str, int] = None  # type: ignore[assignment]
     order_a_indices: Optional[torch.Tensor] = None
     order_b_indices: Optional[torch.Tensor] = None
+    order_a_relation_labels: Optional[List[Optional[str]]] = None
+    order_b_relation_labels: Optional[List[Optional[str]]] = None
+    order_a_depths: Optional[torch.Tensor] = None
+    order_b_depths: Optional[torch.Tensor] = None
     reentrant_mask: Optional[torch.Tensor] = None
 
     def __post_init__(self) -> None:
@@ -651,6 +655,16 @@ class AMRSample:
         )
         self.order_b_indices = torch.tensor(
             [self.node_to_idx[v] for v in self.dual_traversal.order_b.sequence],
+            dtype=torch.long,
+        )
+        self.order_a_relation_labels = [s.edge_label for s in self.dual_traversal.order_a.steps]
+        self.order_b_relation_labels = [s.edge_label for s in self.dual_traversal.order_b.steps]
+        self.order_a_depths = torch.tensor(
+            [s.depth for s in self.dual_traversal.order_a.steps],
+            dtype=torch.long,
+        )
+        self.order_b_depths = torch.tensor(
+            [s.depth for s in self.dual_traversal.order_b.steps],
             dtype=torch.long,
         )
         self.reentrant_mask = torch.tensor(
@@ -757,8 +771,8 @@ class RelationVocab:
     """Maps relation labels to integer IDs."""
 
     def __init__(self) -> None:
-        self._token2idx: Dict[str, int] = {"<pad>": 0, "<unk>": 1}
-        self._idx2token: List[str] = ["<pad>", "<unk>"]
+        self._token2idx: Dict[str, int] = {"<pad>": 0, "<unk>": 1, ":root": 2}
+        self._idx2token: List[str] = ["<pad>", "<unk>", ":root"]
 
     @classmethod
     def from_graphs(cls, graphs: Sequence[AMRGraph]) -> RelationVocab:
@@ -815,6 +829,12 @@ def collate_amr_batch(
     concept_ids = torch.zeros(batch_size, n_max, dtype=torch.long)
     order_a = torch.zeros(batch_size, l_a_max, dtype=torch.long)
     order_b = torch.zeros(batch_size, l_b_max, dtype=torch.long)
+    order_a_rel = torch.zeros(batch_size, l_a_max, dtype=torch.long)
+    order_b_rel = torch.zeros(batch_size, l_b_max, dtype=torch.long)
+    order_a_depths = torch.zeros(batch_size, l_a_max, dtype=torch.long)
+    order_b_depths = torch.zeros(batch_size, l_b_max, dtype=torch.long)
+    order_a_pos = torch.zeros(batch_size, l_a_max, dtype=torch.long)
+    order_b_pos = torch.zeros(batch_size, l_b_max, dtype=torch.long)
     padding_mask = torch.zeros(batch_size, n_max, dtype=torch.bool)
     reentrant_mask = torch.zeros(batch_size, n_max, dtype=torch.bool)
     bias_num_alt = torch.zeros(batch_size, n_max, dtype=torch.long)
@@ -838,9 +858,21 @@ def collate_amr_batch(
 
         la = sample.order_a_indices.shape[0]
         order_a[i, :la] = sample.order_a_indices.clamp(max=n - 1)
+        order_a_pos[i, :la] = torch.arange(la, dtype=torch.long)
+        if sample.order_a_depths is not None:
+            order_a_depths[i, :la] = sample.order_a_depths[:la]
+        if sample.order_a_relation_labels is not None:
+            for t, r_lbl in enumerate(sample.order_a_relation_labels[:la]):
+                order_a_rel[i, t] = relation_vocab.encode(r_lbl) if r_lbl is not None else relation_vocab.encode(":root")
 
         lb = sample.order_b_indices.shape[0]
         order_b[i, :lb] = sample.order_b_indices.clamp(max=n - 1)
+        order_b_pos[i, :lb] = torch.arange(lb, dtype=torch.long)
+        if sample.order_b_depths is not None:
+            order_b_depths[i, :lb] = sample.order_b_depths[:lb]
+        if sample.order_b_relation_labels is not None:
+            for t, r_lbl in enumerate(sample.order_b_relation_labels[:lb]):
+                order_b_rel[i, t] = relation_vocab.encode(r_lbl) if r_lbl is not None else relation_vocab.encode(":root")
 
         padding_mask[i, :n] = True
         reentrant_mask[i, :n] = sample.reentrant_mask[:n]
@@ -859,6 +891,12 @@ def collate_amr_batch(
         "concept_ids": concept_ids,
         "order_a_indices": order_a,
         "order_b_indices": order_b,
+        "order_a_relation_ids": order_a_rel,
+        "order_b_relation_ids": order_b_rel,
+        "order_a_depths": order_a_depths,
+        "order_b_depths": order_b_depths,
+        "order_a_positions": order_a_pos,
+        "order_b_positions": order_b_pos,
         "padding_mask": padding_mask,
         "reentrant_mask": reentrant_mask,
         "bias_num_alternates": bias_num_alt,

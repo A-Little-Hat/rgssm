@@ -23,17 +23,17 @@
 ## 🎯 Master Implementation Checklist & TODO List
 
 ### Phase 1: Composite Relational & Traversal Encodings
-- [ ] **Data Pipeline Updates (`rgssm/data.py`)**:
-  - [ ] Add `edge_role` and `depth` tracking in `TraversalStep`.
-  - [ ] Add relation ID mapping and depth lists in `DualTraversal`.
-  - [ ] Update `collate_amr_batch` to pad and emit `order_a_relation_ids`, `order_b_relation_ids`, `order_a_depths`, and `order_b_depths`.
-- [ ] **Model Architecture Updates (`rgssm/models.py`)**:
-  - [ ] Implement `RelationalTraversalEmbedding` with relation, depth, and step-position embeddings.
-  - [ ] Update `RGSSMBackbone.forward` to compose $u_t$ using the new relational features.
-  - [ ] Add linear projection $\mathbf{W}_{\text{in}}$ mapping composite features to `d_model`.
-- [ ] **Verification & Testing**:
-  - [ ] Create `tests/test_v3_encoder.py` testing relational tensor batching and shapes.
-  - [ ] Confirm all existing 116 tests continue to pass without regression.
+- [x] **Data Pipeline Updates (`rgssm/data.py`)**:
+  - [x] Add `edge_role` and `depth` tracking in `TraversalStep`.
+  - [x] Add relation ID mapping and depth lists in `DualTraversal`.
+  - [x] Update `collate_amr_batch` to pad and emit `order_a_relation_ids`, `order_b_relation_ids`, `order_a_depths`, and `order_b_depths`.
+- [x] **Model Architecture Updates (`rgssm/models.py`)**:
+  - [x] Implement `RelationalSequenceComposer` with relation, depth, and step-position embeddings.
+  - [x] Update `RGSSMBackbone.forward` to compose $u_t$ using the new relational features.
+  - [x] Add linear projection $\mathbf{W}_{\text{in}}$ mapping composite features to `d_model`.
+- [x] **Verification & Testing**:
+  - [x] Create `tests/test_v3_encoder.py` testing relational tensor batching and shapes.
+  - [x] Confirm all existing tests (123 total) pass with 100% success without regression.
 
 ### Phase 2: Native Subword & Morpheme Tokenization (0% OOV)
 - [ ] **Vocab & Extraction (`rgssm/data.py`)**:

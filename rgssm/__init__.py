@@ -21,6 +21,7 @@ from rgssm.models import (
     NodeClassificationHead,
     DenoisingHead,
     NodeEmbedding,
+    RelationalSequenceComposer,
     RGSSMBackbone,
     RGSSM,
     build_rgssm,
