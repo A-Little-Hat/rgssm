@@ -132,6 +132,10 @@ class RGSSMPredictor:
         if "use_morphemes" in kwargs:
             use_morphemes = kwargs.pop("use_morphemes")
 
+        use_co_scanning = any("backbone.cross_gates." in k for k in state_dict.keys())
+        if "use_co_scanning" in kwargs:
+            use_co_scanning = kwargs.pop("use_co_scanning")
+
         # Build model with the matching architecture
         model = build_rgssm(
             stage=stage,
@@ -149,6 +153,7 @@ class RGSSMPredictor:
             graph_readout=graph_readout,
             use_relational_composer=use_relational_composer,
             use_morphemes=use_morphemes,
+            use_co_scanning=use_co_scanning,
             **kwargs,
         )
 

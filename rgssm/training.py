@@ -401,6 +401,9 @@ class RGSSMTrainer:
         use_rdrop: bool = False,
         rdrop_alpha: float = 2.0,
         dropedge: float = 0.0,
+        use_curriculum: bool = False,
+        curriculum_warmup_steps: int = 1000,
+        curriculum_min_nodes: int = 3,
         **kwargs: Any,
     ) -> None:
         self.model = model
@@ -432,6 +435,11 @@ class RGSSMTrainer:
         self.use_rdrop = use_rdrop
         self.rdrop_alpha = rdrop_alpha
         self.dropedge = dropedge
+        self.use_curriculum = use_curriculum
+        self.curriculum_warmup_steps = curriculum_warmup_steps
+        self.curriculum_min_nodes = curriculum_min_nodes
+        self._curriculum_dataset: Optional[Any] = None
+        self._curriculum_active = False
 
         self.device = device or (
             torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -499,7 +507,8 @@ class RGSSMTrainer:
         log.info(f"  Console Logging:  every {self.log_every} steps | Eval: every {self.eval_every} steps")
         log.info("=" * 68)
 
-        train_loader = self._make_loader(self.train_dataset, shuffle=True, dropedge_rate=self.dropedge)
+        active_dataset = self.train_dataset
+        train_loader = self._make_loader(active_dataset, shuffle=True, dropedge_rate=self.dropedge)
         train_iter = iter(train_loader)
         tracker = MetricTracker()
         window_tracker = MetricTracker()
@@ -509,10 +518,27 @@ class RGSSMTrainer:
         last_log_step = self.global_step
 
         while self.global_step < self.max_steps:
+            # Curriculum transition: filter to sentence discourse graphs after warmup
+            if (
+                self.use_curriculum
+                and not self._curriculum_active
+                and self.global_step >= self.curriculum_warmup_steps
+                and hasattr(self.train_dataset, "filter_by_node_count")
+            ):
+                self._curriculum_dataset = self.train_dataset.filter_by_node_count(self.curriculum_min_nodes)
+                self._curriculum_active = True
+                active_dataset = self._curriculum_dataset
+                train_loader = self._make_loader(active_dataset, shuffle=True, dropedge_rate=self.dropedge)
+                train_iter = iter(train_loader)
+                log.info(
+                    f"[Curriculum] Step {self.global_step}: Switched training curriculum to discourse graphs "
+                    f"(>= {self.curriculum_min_nodes} nodes, {len(self._curriculum_dataset):,d} / {len(self.train_dataset):,d} graphs)"
+                )
+
             try:
                 batch = next(train_iter)
             except StopIteration:
-                train_loader = self._make_loader(self.train_dataset, shuffle=True, dropedge_rate=self.dropedge)
+                train_loader = self._make_loader(active_dataset, shuffle=True, dropedge_rate=self.dropedge)
                 train_iter = iter(train_loader)
                 batch = next(train_iter)
 

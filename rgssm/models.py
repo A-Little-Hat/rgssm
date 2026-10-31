@@ -393,6 +393,44 @@ class MaxPooling(nn.Module):
         return self.norm(torch.max(rep_a, rep_b))
 
 
+class CrossStreamGate(nn.Module):
+    """Bilateral gated cross-fusion module between Order A and Order B node representations.
+
+    At each layer l, node-space representations H_A and H_B are cross-fused:
+        G = sigmoid(W_g [ H_A || H_B ] + b_g)
+        tilde_H_A = LayerNorm(H_A + G * H_B)
+        tilde_H_B = LayerNorm(H_B + (1 - G) * H_A)
+    """
+
+    def __init__(self, d_model: int) -> None:
+        super().__init__()
+        self.d_model = d_model
+        self.gate_proj = nn.Linear(2 * d_model, d_model)
+        self.norm_a = nn.LayerNorm(d_model)
+        self.norm_b = nn.LayerNorm(d_model)
+        self._init_weights()
+
+    def _init_weights(self) -> None:
+        nn.init.xavier_uniform_(self.gate_proj.weight, gain=0.1)
+        nn.init.zeros_(self.gate_proj.bias)
+
+    def forward(
+        self,
+        h_a: torch.Tensor,
+        h_b: torch.Tensor,
+        padding_mask: Optional[torch.Tensor] = None,
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        fused = torch.cat([h_a, h_b], dim=-1)
+        gate = torch.sigmoid(self.gate_proj(fused))
+        tilde_h_a = self.norm_a(h_a + gate * h_b)
+        tilde_h_b = self.norm_b(h_b + (1.0 - gate) * h_a)
+        if padding_mask is not None:
+            mask = padding_mask.unsqueeze(-1).float()
+            tilde_h_a = tilde_h_a * mask
+            tilde_h_b = tilde_h_b * mask
+        return tilde_h_a, tilde_h_b
+
+
 def build_pooling(method: str, d_model: int, n_heads: int = 4) -> nn.Module:
     """Factory function for cross-traversal pooling."""
     if method == "attention":
@@ -687,6 +725,7 @@ class RGSSMBackbone(nn.Module):
         num_ngram_buckets: int = 20000,
         d_ngram: Optional[int] = None,
         max_senses: int = 128,
+        use_co_scanning: bool = True,
         **kwargs: Any,
     ) -> None:
         super().__init__()
@@ -695,6 +734,7 @@ class RGSSMBackbone(nn.Module):
         assert self.stage in ("A", "B", "C"), f"Stage must be 'A', 'B', or 'C', got {stage!r}"
         self.use_relational_composer = use_relational_composer
         self.use_morphemes = use_morphemes
+        self.use_co_scanning = use_co_scanning
 
         self.embedding = NodeEmbedding(
             vocab_size=vocab_size,
@@ -735,6 +775,15 @@ class RGSSMBackbone(nn.Module):
                 dropout=dropout,
             )
             self.pooling = build_pooling(pooling_method, d_model, pooling_heads)
+            if self.use_co_scanning:
+                self.cross_gates = nn.ModuleList([
+                    CrossStreamGate(d_model=d_model)
+                    for _ in range(n_layers)
+                ])
+            else:
+                self.cross_gates = None
+        else:
+            self.cross_gates = None
 
         if self.stage == "C":
             d_inner = int(expand * d_model)
@@ -800,6 +849,78 @@ class RGSSMBackbone(nn.Module):
             add_pos=add_pos,
         )
 
+        run_co_scanning = (
+            self.use_co_scanning
+            and self.cross_gates is not None
+            and self.stage in ("B", "C")
+            and order_b_indices is not None
+        )
+
+        if run_co_scanning:
+            # Order A initial sequence
+            seq_a = self._gather_sequence(node_emb, order_a_indices)
+            if self.composer is not None:
+                seq_a = self.composer(
+                    seq_a,
+                    relation_ids=order_a_relation_ids,
+                    depths=order_a_depths,
+                    positions=order_a_positions,
+                )
+
+            # Order B initial sequence
+            seq_b = self._gather_sequence(node_emb, order_b_indices)
+            if self.composer is not None:
+                seq_b = self.composer(
+                    seq_b,
+                    relation_ids=order_b_relation_ids,
+                    depths=order_b_depths,
+                    positions=order_b_positions,
+                )
+
+            reentrancy_bias = None
+            if self.stage == "C" and bias_num_alternates is not None:
+                node_bias = self.bias_module(
+                    num_alternates=bias_num_alternates,
+                    relation_indices=bias_relation_indices,
+                    hop_counts=bias_hop_counts,
+                    reentrant_mask=reentrant_mask,
+                )
+                reentrancy_bias = self._gather_sequence(node_bias, order_b_indices)
+
+            n_layers = len(self.mamba_a.layers)
+            tilde_node_a = None
+            tilde_node_b = None
+
+            for l in range(n_layers):
+                # Run layer l of stream A
+                h_a = self.mamba_a.layers[l](seq_a)
+                h_a = self.mamba_a.dropout(h_a)
+
+                # Run layer l of stream B
+                h_b = self.mamba_b.layers[l](seq_b, reentrancy_bias=reentrancy_bias)
+                h_b = self.mamba_b.dropout(h_b)
+
+                # Project sequence representations to canonical node space
+                node_h_a = self._scatter_sequence(h_a, order_a_indices, N)
+                node_h_b = self._scatter_sequence(h_b, order_b_indices, N)
+
+                # Gated bilateral fusion in node space
+                tilde_node_a, tilde_node_b = self.cross_gates[l](
+                    node_h_a, node_h_b, padding_mask=padding_mask
+                )
+
+                # Regather to sequence representations for next layer
+                if l < n_layers - 1:
+                    seq_a = self._gather_sequence(tilde_node_a, order_a_indices)
+                    seq_b = self._gather_sequence(tilde_node_b, order_b_indices)
+
+            # Apply final normalization and cross-traversal pooling
+            node_reps_a = self.mamba_a.norm(tilde_node_a)
+            node_reps_b = self.mamba_b.norm(tilde_node_b)
+            node_reps = self.pooling(node_reps_a, node_reps_b)
+            return node_reps
+
+        # Fallback / Single-stream or Non-co-scanning path
         # Order A scan
         seq_a = self._gather_sequence(node_emb, order_a_indices)
         if self.composer is not None:
@@ -881,6 +1002,7 @@ def build_rgssm(
     num_ngram_buckets: int = 20000,
     d_ngram: Optional[int] = None,
     max_senses: int = 128,
+    use_co_scanning: bool = True,
     **kwargs: Any,
 ) -> RGSSM:
     """Factory function for building complete RGSSM models.
@@ -890,6 +1012,7 @@ def build_rgssm(
                        attention readout (only affects graph_classification task).
         use_relational_composer: Whether to compose relation, depth, and sequence position embeddings.
         use_morphemes: Whether to use subword morpheme tokenization for zero-OOV.
+        use_co_scanning: Whether to use layer-by-layer cross-stream co-scanning.
     """
     backbone = RGSSMBackbone(
         d_model=d_model,
@@ -907,6 +1030,7 @@ def build_rgssm(
         num_ngram_buckets=num_ngram_buckets,
         d_ngram=d_ngram,
         max_senses=max_senses,
+        use_co_scanning=use_co_scanning,
         **kwargs,
     )
 

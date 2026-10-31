@@ -203,6 +203,9 @@ class ModelConfig:
     n_layers: int = 6
     dropout: float = 0.1
     stage: str = "A"  # A, B, or C
+    use_co_scanning: bool = True  # Layer-by-layer cross-stream co-scanning (Phase 4)
+    use_relational_composer: bool = True  # Composite relational encodings (Phase 1)
+    use_morphemes: bool = True  # Subword morpheme tokenization (Phase 2)
 
 
 @dataclass
@@ -239,6 +242,9 @@ class TrainingConfig:
     use_rdrop: bool = False  # R-Drop consistency regularization
     rdrop_alpha: float = 2.0  # Weight for symmetric KL divergence penalty
     dropedge: float = 0.0  # Stochastic edge/relation dropout rate
+    use_curriculum: bool = False  # Two-phase curriculum training (Phase 5)
+    curriculum_warmup_steps: int = 1000  # Steps before focusing on sentence discourse graphs
+    curriculum_min_nodes: int = 3  # Minimum node count for discourse curriculum filter
 
 
 @dataclass

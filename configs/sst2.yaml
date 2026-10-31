@@ -24,6 +24,7 @@ model:
   n_layers: 4
   dropout: 0.3            # Increased to 0.3 for anti-overfitting
   stage: C                # Dual-traversal + reentrancy bias
+  use_co_scanning: true   # Layer-by-layer cross-stream co-scanning (Phase 4)
 
 # ---------- Reentrancy Bias (Stage C) ----------
 bias:
@@ -57,6 +58,9 @@ training:
   use_rdrop: true           # R-Drop consistency regularization against memorization
   rdrop_alpha: 2.0          # Bidirectional KL penalty weight
   dropedge: 0.10            # Stochastic edge/relation role dropout (p=0.10)
+  use_curriculum: true      # Two-phase discourse graph curriculum (Phase 5)
+  curriculum_warmup_steps: 1000 # Train on all graphs for 1000 steps, then specialize
+  curriculum_min_nodes: 3   # Focus updates on multi-node sentence discourse graphs
 
 # ---------- Task ----------
 task:

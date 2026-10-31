@@ -141,6 +141,9 @@ def main() -> int:
 
     # Build model
     graph_readout = getattr(typed.task, "graph_readout", "mean")
+    use_co_scanning = getattr(typed.model, "use_co_scanning", True)
+    use_relational_composer = getattr(typed.model, "use_relational_composer", True)
+    use_morphemes = getattr(typed.model, "use_morphemes", True)
     model = build_rgssm(
         stage=typed.model.stage,
         task=task,
@@ -154,6 +157,9 @@ def main() -> int:
         num_relations=len(relation_vocab),
         num_classes=num_classes,
         graph_readout=graph_readout,
+        use_co_scanning=use_co_scanning,
+        use_relational_composer=use_relational_composer,
+        use_morphemes=use_morphemes,
     )
 
     # Load pretrained backbone if specified
@@ -207,6 +213,9 @@ def main() -> int:
         use_rdrop=getattr(typed.training, "use_rdrop", False),
         rdrop_alpha=getattr(typed.training, "rdrop_alpha", 2.0),
         dropedge=getattr(typed.training, "dropedge", 0.0),
+        use_curriculum=getattr(typed.training, "use_curriculum", False),
+        curriculum_warmup_steps=getattr(typed.training, "curriculum_warmup_steps", 1000),
+        curriculum_min_nodes=getattr(typed.training, "curriculum_min_nodes", 3),
     )
 
     final_metrics = trainer.train()

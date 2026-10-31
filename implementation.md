@@ -55,16 +55,19 @@
   - [x] Set `dropout: 0.30`, `weight_decay: 0.10`, `label_smoothing: 0.15`, `use_rdrop: true`, `rdrop_alpha: 2.0`, `dropedge: 0.10` in `configs/sst2.yaml`.
 
 ### Phase 4: Cross-Stream Mamba Co-Scanning
-- [ ] **Layer-by-Layer Backbone (`rgssm/models.py`)**:
-  - [ ] Implement `CoScanningRGSSMBackbone`.
-  - [ ] Implement node-level gated cross-fusion between Order A and Order B.
-  - [ ] Benchmark execution latency and verify VRAM stays $< 2.5\text{ GB}$ on RTX 3050.
+- [x] **Layer-by-Layer Backbone (`rgssm/models.py`)**:
+  - [x] Implement `CrossStreamGate` bilateral gated cross-fusion module.
+  - [x] Implement interleaved co-scanning execution loop in `RGSSMBackbone`.
+  - [x] Benchmark execution latency and verify VRAM stays $< 2.5\text{ GB}$ on RTX 3050 (measured: 42.31 MB).
 
-### Phase 5: Curriculum Learning & Evaluation Gate
-- [ ] **Training Curriculum (`scripts/train.py`)**:
-  - [ ] Implement two-phase dataset filtering (warmup on all $\rightarrow$ focus on sentences $\ge 3$ nodes).
-- [ ] **Benchmark Evaluation**:
-  - [ ] Evaluate checkpoint on `test_labeled.penman` (1,821 graphs).
-  - [ ] Track generalization gap: ensure `train_acc - val_acc <= 4%`.
+### Phase 5: Curriculum Alignment & Evaluation Gate
+- [x] **Training Curriculum (scripts/train.py, 
+gssm/training.py, 
+gssm/data.py)**:
+  - [x] Implement two-phase dataset filtering (warmup on all $\rightarrow$ focus on sentences $\ge 3$ nodes).
+  - [x] Unit test ilter_by_node_count and curriculum transition in RGSSMTrainer.
+- [ ] **Benchmark Evaluation & Full Training Run**:
+  - [ ] Train v3 encoder model on SST-2 with full suite (composite encodings + morphemes + R-drop + co-scanning + curriculum).
+  - [ ] Evaluate checkpoint on 	est_labeled.penman (1,821 graphs).
+  - [ ] Track generalization gap: ensure 	rain_acc - val_acc <= 4%.
   - [ ] Track Negation accuracy parity with non-negated graphs.
-

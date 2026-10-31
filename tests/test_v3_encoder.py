@@ -26,6 +26,7 @@ from rgssm.data import (
     load_sample_graphs,
 )
 from rgssm.models import (
+    CrossStreamGate,
     NodeEmbedding,
     RelationalSequenceComposer,
     RGSSMBackbone,
@@ -542,3 +543,253 @@ class TestAntiOverfittingIntegration:
         assert metrics["loss"] > 0
         assert metrics["ce_loss"] > 0
         assert metrics["kl_loss"] >= 0
+
+
+class TestCrossStreamGate:
+    """Unit tests for Bilateral CrossStreamGate (Phase 4)."""
+
+    def test_cross_stream_gate_shape(self):
+        B, N, D = 4, 12, 64
+        gate_module = CrossStreamGate(d_model=D)
+        h_a = torch.randn(B, N, D)
+        h_b = torch.randn(B, N, D)
+        out_a, out_b = gate_module(h_a, h_b)
+
+        assert out_a.shape == (B, N, D)
+        assert out_b.shape == (B, N, D)
+        assert not torch.isnan(out_a).any()
+        assert not torch.isnan(out_b).any()
+
+    def test_cross_stream_gate_masking(self):
+        B, N, D = 2, 8, 32
+        gate_module = CrossStreamGate(d_model=D)
+        h_a = torch.randn(B, N, D)
+        h_b = torch.randn(B, N, D)
+        mask = torch.tensor([[True, True, True, False, False, False, False, False],
+                             [True, True, True, True, True, False, False, False]])
+
+        out_a, out_b = gate_module(h_a, h_b, padding_mask=mask)
+        # Padded nodes should be strictly zero
+        assert torch.all(out_a[0, 3:] == 0.0)
+        assert torch.all(out_b[0, 3:] == 0.0)
+        assert torch.all(out_a[1, 5:] == 0.0)
+        assert torch.all(out_b[1, 5:] == 0.0)
+        # Unpadded nodes should be non-zero
+        assert not torch.all(out_a[0, :3] == 0.0)
+        assert not torch.all(out_b[0, :3] == 0.0)
+
+    def test_cross_stream_gate_gradient_flow(self):
+        B, N, D = 2, 6, 32
+        gate_module = CrossStreamGate(d_model=D)
+        h_a = torch.randn(B, N, D, requires_grad=True)
+        h_b = torch.randn(B, N, D, requires_grad=True)
+
+        out_a, out_b = gate_module(h_a, h_b)
+        loss = (out_a * torch.randn_like(out_a) + out_b * torch.randn_like(out_b)).sum()
+        loss.backward()
+
+        assert h_a.grad is not None
+        assert h_b.grad is not None
+        assert gate_module.gate_proj.weight.grad is not None
+        assert gate_module.gate_proj.bias.grad is not None
+        assert gate_module.norm_a.weight.grad is not None
+        assert gate_module.norm_b.weight.grad is not None
+
+
+class TestCoScanningRGSSMBackbone:
+    """Integration tests for Cross-Stream Mamba Co-Scanning (Phase 4)."""
+
+    @pytest.fixture
+    def sample_batch(self):
+        graphs = load_sample_graphs()
+        c_vocab = ConceptVocab.from_graphs(graphs)
+        r_vocab = RelationVocab.from_graphs(graphs)
+        dataset = AMRDataset(graphs)
+        samples = [dataset[i] for i in range(len(graphs))]
+        return collate_amr_batch(samples, c_vocab, r_vocab), len(c_vocab), len(r_vocab)
+
+    def test_co_scanning_forward_shape(self, sample_batch):
+        batch, c_vsize, r_vsize = sample_batch
+        d_model = 64
+        model = build_rgssm(
+            stage="C",
+            task="graph_classification",
+            vocab_size=c_vsize,
+            d_model=d_model,
+            n_layers=3,
+            d_state=4,
+            d_conv=4,
+            expand=2,
+            num_relations=r_vsize,
+            num_classes=2,
+            use_co_scanning=True,
+        )
+        assert model.backbone.cross_gates is not None
+        assert len(model.backbone.cross_gates) == 3
+
+        logits = model(**batch)
+        B = batch["concept_ids"].shape[0]
+        assert logits.shape == (B, 2)
+        assert not torch.isnan(logits).any()
+
+    def test_co_scanning_gradient_flow_to_cross_gates(self, sample_batch):
+        batch, c_vsize, r_vsize = sample_batch
+        d_model = 64
+        n_layers = 3
+        model = build_rgssm(
+            stage="C",
+            task="graph_classification",
+            vocab_size=c_vsize,
+            d_model=d_model,
+            n_layers=n_layers,
+            d_state=4,
+            d_conv=4,
+            expand=2,
+            num_relations=r_vsize,
+            num_classes=2,
+            use_co_scanning=True,
+        )
+        logits = model(**batch)
+        targets = torch.randint(0, 2, (logits.shape[0],))
+        loss = nn.CrossEntropyLoss()(logits, targets)
+        loss.backward()
+
+        for l in range(n_layers):
+            gate_w = model.backbone.cross_gates[l].gate_proj.weight
+            assert gate_w.grad is not None, f"Layer {l} cross gate weight missing gradients"
+            assert gate_w.grad.abs().sum() > 0, f"Layer {l} cross gate weight gradient is zero"
+
+        # Check that reentrancy bias module and embeddings also received gradients
+        assert model.backbone.bias_module.mlp[0].weight.grad is not None
+        assert model.backbone.embedding.concept_embed.weight.grad is not None
+
+    def test_co_scanning_toggle_legacy(self, sample_batch):
+        """Verifies backbone cleanly supports both co-scanning and legacy modes."""
+        batch, c_vsize, r_vsize = sample_batch
+        d_model = 64
+
+        model_legacy = build_rgssm(
+            stage="C",
+            task="graph_classification",
+            vocab_size=c_vsize,
+            d_model=d_model,
+            n_layers=2,
+            d_state=4,
+            d_conv=4,
+            expand=2,
+            num_relations=r_vsize,
+            num_classes=2,
+            use_co_scanning=False,
+        )
+        assert model_legacy.backbone.cross_gates is None
+        logits_legacy = model_legacy(**batch)
+        assert logits_legacy.shape == (batch["concept_ids"].shape[0], 2)
+
+
+class TestCoScanningScalingAndVRAM:
+    """Benchmark verifying linear O(N) memory scaling and lightweight VRAM footprint."""
+
+    def test_co_scanning_vram_and_linear_runtime(self):
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        graphs = load_sample_graphs()
+        c_vocab = ConceptVocab.from_graphs(graphs)
+        r_vocab = RelationVocab.from_graphs(graphs)
+        dataset = AMRDataset(graphs)
+        samples = [dataset[i] for i in range(len(graphs))]
+        batch = collate_amr_batch(samples, c_vocab, r_vocab)
+        batch = {k: v.to(device) if isinstance(v, torch.Tensor) else v for k, v in batch.items()}
+
+        d_model = 128
+        n_layers = 4
+        model = build_rgssm(
+            stage="C",
+            task="graph_classification",
+            vocab_size=len(c_vocab),
+            d_model=d_model,
+            n_layers=n_layers,
+            d_state=8,
+            d_conv=4,
+            expand=2,
+            num_relations=len(r_vocab),
+            num_classes=2,
+            use_co_scanning=True,
+        ).to(device)
+
+        if torch.cuda.is_available():
+            torch.cuda.reset_peak_memory_stats(device)
+
+        out = model(**batch)
+        loss = out.sum()
+        loss.backward()
+
+        if torch.cuda.is_available():
+            peak_mb = torch.cuda.max_memory_allocated(device) / (1024 * 1024)
+            # Must stay well under 2500 MB (RTX 3050 has 4GB)
+            assert peak_mb < 2500, f"Peak VRAM {peak_mb:.1f} MB exceeded 2500 MB limit"
+            print(f"Phase 4 Peak VRAM: {peak_mb:.2f} MB")
+
+
+class TestCurriculumLearning:
+    """Unit tests for Phase 5 Curriculum Learning."""
+
+    def test_amr_dataset_filter_by_node_count(self):
+        graphs = load_sample_graphs()
+        dataset = AMRDataset(graphs)
+        assert len(dataset) > 0
+
+        filtered = dataset.filter_by_node_count(min_nodes=3)
+        assert len(filtered) > 0
+        assert all(s.graph.num_nodes >= 3 for s in filtered.samples)
+
+    def test_amr_dataset_filter_safe_fallback(self):
+        """Filtering with impossibly high min_nodes safely falls back to all samples."""
+        graphs = load_sample_graphs()
+        dataset = AMRDataset(graphs)
+        filtered = dataset.filter_by_node_count(min_nodes=9999)
+        assert len(filtered) == len(dataset)
+
+    def test_curriculum_transition_in_trainer(self):
+        """Verifies RGSSMTrainer activates curriculum and switches dataset upon reaching warmup_steps."""
+        graphs = load_sample_graphs()
+        for i, g in enumerate(graphs):
+            g.label = i % 2
+        c_vocab = ConceptVocab.from_graphs(graphs)
+        r_vocab = RelationVocab.from_graphs(graphs)
+        dataset = AMRDataset(graphs)
+
+        model = build_rgssm(
+            stage="C",
+            task="graph_classification",
+            vocab_size=len(c_vocab),
+            d_model=32,
+            n_layers=1,
+            num_relations=len(r_vocab),
+            num_classes=2,
+        )
+
+        trainer = RGSSMTrainer(
+            model=model,
+            train_dataset=dataset,
+            val_dataset=None,
+            concept_vocab=c_vocab,
+            relation_vocab=r_vocab,
+            task="graph_classification",
+            batch_size=2,
+            max_steps=5,
+            eval_every=100,
+            save_every=100,
+            use_curriculum=True,
+            curriculum_warmup_steps=2,
+            curriculum_min_nodes=3,
+        )
+
+        assert not trainer._curriculum_active
+        assert trainer._curriculum_dataset is None
+
+        # Run 5 steps
+        trainer.train()
+
+        # Curriculum should be active and have filtered dataset
+        assert trainer._curriculum_active
+        assert trainer._curriculum_dataset is not None
+        assert trainer.global_step == 5

@@ -701,6 +701,16 @@ class AMRDataset(Dataset):
     def from_samples(cls, use_builtin: bool = True) -> AMRDataset:
         return cls(load_sample_graphs() if use_builtin else [])
 
+    def filter_by_node_count(self, min_nodes: int = 3) -> AMRDataset:
+        """Return a new AMRDataset containing only graphs with at least min_nodes nodes."""
+        filtered = AMRDataset.__new__(AMRDataset)
+        matched_samples = [s for s in self.samples if s.graph.num_nodes >= min_nodes]
+        if not matched_samples:
+            matched_samples = list(self.samples)
+        filtered.samples = matched_samples
+        filtered.graphs = [s.graph for s in matched_samples]
+        return filtered
+
 
 PAD_IDX = 0
 UNK_IDX = 1
