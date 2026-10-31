@@ -1,0 +1,70 @@
+# RGSSM v3: Pure Graph State-Space Encoder Implementation Plan & Master TODO List
+
+> **Note**: The primary specification and implementation plan is maintained in [`plans/implementation.md`](file:///d:/codes/Antigravity/RGSSM/plans/implementation.md). This file is a workspace-root copy for direct access.
+
+**Target:** Transform RGSSM into a state-of-the-art, 100% pure-PyTorch bidirectional Graph State-Space Encoder, justified empirically on SST-2 binary sentiment classification (`num_classes: 2`) without relying on any external pretrained language models (zero BERT/DeBERTa hybrids) and eliminating overfitting.
+
+**Specification Reference:** [`plans/rgssm-proposal-v3.md`](file:///d:/codes/Antigravity/RGSSM/plans/rgssm-proposal-v3.md)  
+**Comparison Reference:** [`plans/pla_v2_v3_comparison.md`](file:///d:/codes/Antigravity/RGSSM/plans/pla_v2_v3_comparison.md)  
+**Current Baseline:** 77.38% Test Acc (1409/1821), 81.08% Val Acc (Step 4200), 93.9% Train Acc (Overfit).
+
+---
+
+## 📋 Quick Phase Summary
+
+1. **Phase 1: Composite Relational & Traversal Encodings** — $u_t = \mathbf{W}_{\text{in}}[v_t \oplus r_t \oplus d_t] + P_t$. Gives Mamba eyes for incoming edge roles and true sequence step positions.
+2. **Phase 2: Native Subword & Morpheme Tokenization** — Character n-grams + PropBank sense suffixes. Eliminates all 844 test OOV concepts (**0% `<unk>`**) natively.
+3. **Phase 3: Anti-Overfitting Engine** — R-Drop symmetric KL consistency loss + DropEdge (10%). Eliminates the 94% train vs. 81% val gap.
+4. **Phase 4: Cross-Stream Mamba Co-Scanning** — Layer-by-layer interleaved gated fusion between Order A and Order B.
+5. **Phase 5: Curriculum Alignment & Native Pretraining** — Transition from phrases to full discourse graphs + native masked concept denoising.
+
+---
+
+## 🎯 Master Implementation Checklist & TODO List
+
+### Phase 1: Composite Relational & Traversal Encodings
+- [ ] **Data Pipeline Updates (`rgssm/data.py`)**:
+  - [ ] Add `edge_role` and `depth` tracking in `TraversalStep`.
+  - [ ] Add relation ID mapping and depth lists in `DualTraversal`.
+  - [ ] Update `collate_amr_batch` to pad and emit `order_a_relation_ids`, `order_b_relation_ids`, `order_a_depths`, and `order_b_depths`.
+- [ ] **Model Architecture Updates (`rgssm/models.py`)**:
+  - [ ] Implement `RelationalTraversalEmbedding` with relation, depth, and step-position embeddings.
+  - [ ] Update `RGSSMBackbone.forward` to compose $u_t$ using the new relational features.
+  - [ ] Add linear projection $\mathbf{W}_{\text{in}}$ mapping composite features to `d_model`.
+- [ ] **Verification & Testing**:
+  - [ ] Create `tests/test_v3_encoder.py` testing relational tensor batching and shapes.
+  - [ ] Confirm all existing 116 tests continue to pass without regression.
+
+### Phase 2: Native Subword & Morpheme Tokenization (0% OOV)
+- [ ] **Vocab & Extraction (`rgssm/data.py`)**:
+  - [ ] Implement PropBank sense suffix parser (`re.split(r'-(\d+)$')`).
+  - [ ] Implement character n-gram extractor ($n \in [3, 6]$) and bucket hashing.
+  - [ ] Build `MorphemeConceptVocab` supporting zero-OOV fallback.
+- [ ] **Embedding Layer (`rgssm/models.py`)**:
+  - [ ] Integrate n-gram hash lookup table and sense embedding table into `NodeEmbedding`.
+  - [ ] Test OOV coverage: ensure 844 test concepts yield rich vectors instead of `<unk>`.
+
+### Phase 3: Anti-Overfitting Suite (R-Drop & DropEdge)
+- [ ] **R-Drop Loss (`rgssm/training.py`)**:
+  - [ ] Implement symmetric KL divergence loss function.
+  - [ ] Update `train_step` to execute dual forward passes with independent dropout masks.
+  - [ ] Add `training.use_rdrop` flag in `TrainingConfig` and `configs/sst2.yaml`.
+- [ ] **DropEdge (`rgssm/data.py`)**:
+  - [ ] Implement stochastic edge masking during training collation.
+- [ ] **Regularization Hyperparameters**:
+  - [ ] Set `dropout: 0.30`, `weight_decay: 0.10`, `label_smoothing: 0.15` in `configs/sst2.yaml`.
+
+### Phase 4: Cross-Stream Mamba Co-Scanning
+- [ ] **Layer-by-Layer Backbone (`rgssm/models.py`)**:
+  - [ ] Implement `CoScanningRGSSMBackbone`.
+  - [ ] Implement node-level gated cross-fusion between Order A and Order B.
+  - [ ] Benchmark execution latency and verify VRAM stays $< 2.5\text{ GB}$ on RTX 3050.
+
+### Phase 5: Curriculum Learning & Evaluation Gate
+- [ ] **Training Curriculum (`scripts/train.py`)**:
+  - [ ] Implement two-phase dataset filtering (warmup on all $\rightarrow$ focus on sentences $\ge 3$ nodes).
+- [ ] **Benchmark Evaluation**:
+  - [ ] Evaluate checkpoint on `test_labeled.penman` (1,821 graphs).
+  - [ ] Track generalization gap: ensure `train_acc - val_acc <= 4%`.
+  - [ ] Track Negation accuracy parity with non-negated graphs.
+
