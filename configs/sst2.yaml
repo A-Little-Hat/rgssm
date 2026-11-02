@@ -49,7 +49,7 @@ training:
   accumulation_steps: 1
   eval_every: 200           # Evaluate every 200 steps to closely track peak performance
   save_every: 2000
-  patience: 10              # Early stopping patience
+  patience: 20              # Early stopping patience
   use_amp: true
   amp_dtype: fp16
   label_smoothing: 0.15     # Soft targets to prevent overconfidence
