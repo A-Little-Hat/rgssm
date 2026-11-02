@@ -212,6 +212,80 @@ class PureTorchMambaBlock(nn.Module):
         return out
 
 
+class DirectionalScopeGate(nn.Module):
+    """Directional Scope Controller for bidirectional Mamba scans.
+
+    Dynamically gates and balances forward scan (top-down discourse scope)
+    and backward scan (bottom-up modifier composition).
+    Zero-initialized so that gate = sigma(0) = 0.5 and 2*gate = 1.0,
+    guaranteeing mathematical identity equivalence at step 0.
+    """
+
+    def __init__(self, d_model: int) -> None:
+        super().__init__()
+        self.d_model = d_model
+        self.proj = nn.Linear(2 * d_model, d_model)
+        nn.init.zeros_(self.proj.weight)
+        nn.init.zeros_(self.proj.bias)
+
+    def forward(
+        self,
+        out_fwd: torch.Tensor,
+        out_bwd: torch.Tensor,
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        cat = torch.cat([out_fwd, out_bwd], dim=-1)
+        gate = torch.sigmoid(self.proj(cat))  # [B, T, D] in (0, 1)
+        fwd_gated = 2.0 * gate * out_fwd
+        bwd_gated = 2.0 * (1.0 - gate) * out_bwd
+        return fwd_gated, bwd_gated
+
+
+class HouseholderPolarityReflection(nn.Module):
+    """Algebraic Householder Polarity Reflection Operator.
+
+    Applies an orthogonal involution:
+        H_pol = I - 2 * (v_pol * v_pol^T) / ||v_pol||^2
+    Satisfies:
+        H_pol^2 = I  (involution: double negation returns exact identity)
+        ||H_pol x|| = ||x||  (isometry: exact norm preservation)
+
+    Controlled by a learnable scale parameter gamma initialized to 0.0,
+    guaranteeing mathematical identity equivalence at step 0:
+        x_out = x + gamma * (H_pol(x) - x)
+    """
+
+    def __init__(self, d_model: int) -> None:
+        super().__init__()
+        self.d_model = d_model
+        self.v_pol = nn.Parameter(torch.randn(d_model) / math.sqrt(d_model))
+        self.gamma = nn.Parameter(torch.zeros(1))
+
+    def reflect_pure(self, x: torch.Tensor) -> torch.Tensor:
+        """Apply pure orthogonal Householder involution H_pol x (gamma=1)."""
+        v_norm = torch.norm(self.v_pol, p=2) + 1e-8
+        u = self.v_pol / v_norm
+        proj = torch.sum(x * u, dim=-1, keepdim=True)
+        return x - 2.0 * proj * u
+
+    def forward(self, x: torch.Tensor, mask: Optional[torch.Tensor] = None) -> torch.Tensor:
+        """Apply Householder reflection to vectors where mask is True.
+
+        Args:
+            x: Tensor of shape [..., d_model]
+            mask: Optional boolean or float mask of shape [...] broadcastable to x.
+        """
+        reflected = self.reflect_pure(x)
+        x_eff = x + self.gamma * (reflected - x)
+
+        if mask is None:
+            return x_eff
+
+        if mask.dim() < x.dim():
+            mask = mask.unsqueeze(-1)
+        mask = mask.float()
+        return (1.0 - mask) * x + mask * x_eff
+
+
 class BidirectionalMambaBlock(nn.Module):
     """Bidirectional Mamba block combining forward and backward pure-PyTorch selective scans."""
 
@@ -221,12 +295,15 @@ class BidirectionalMambaBlock(nn.Module):
         d_state: int = 16,
         d_conv: int = 4,
         expand: int = 2,
+        use_directional_gate: bool = True,
         **kwargs: Any,
     ) -> None:
         super().__init__()
         self.d_model = d_model
+        self.use_directional_gate = use_directional_gate
         self.fwd_block = PureTorchMambaBlock(d_model=d_model, d_state=d_state, d_conv=d_conv, expand=expand)
         self.bwd_block = PureTorchMambaBlock(d_model=d_model, d_state=d_state, d_conv=d_conv, expand=expand)
+        self.dir_gate = DirectionalScopeGate(d_model) if use_directional_gate else None
         self.merge = nn.Linear(d_model * 2, d_model)
         self.norm = nn.LayerNorm(d_model)
 
@@ -246,8 +323,13 @@ class BidirectionalMambaBlock(nn.Module):
         out_bwd_rev = self.bwd_block(x_rev, reentrancy_bias=bias_rev, rel_delta_bias=rel_rev)
         out_bwd = torch.flip(out_bwd_rev, dims=[1])
 
-        # Concatenate and project back to d_model with residual
-        merged = self.merge(torch.cat([out_fwd, out_bwd], dim=-1))
+        # Directional Scope Gate
+        if self.use_directional_gate and self.dir_gate is not None:
+            out_fwd_gated, out_bwd_gated = self.dir_gate(out_fwd, out_bwd)
+            merged = self.merge(torch.cat([out_fwd_gated, out_bwd_gated], dim=-1))
+        else:
+            merged = self.merge(torch.cat([out_fwd, out_bwd], dim=-1))
+
         out = self.norm(x + merged)
         return out
 
@@ -263,6 +345,7 @@ class StackedBidirectionalMamba(nn.Module):
         d_conv: int = 4,
         expand: int = 2,
         dropout: float = 0.1,
+        use_directional_gate: bool = True,
         **kwargs: Any,
     ) -> None:
         super().__init__()
@@ -272,6 +355,8 @@ class StackedBidirectionalMamba(nn.Module):
                 d_state=d_state,
                 d_conv=d_conv,
                 expand=expand,
+                use_directional_gate=use_directional_gate,
+                **kwargs,
             )
             for _ in range(n_layers)
         ])
@@ -860,6 +945,8 @@ class RGSSMBackbone(nn.Module):
         use_co_scanning: bool = True,
         use_relational_highway: bool = True,
         use_edge_ssm: bool = True,
+        use_directional_gate: bool = True,
+        use_polarity_reflection: bool = True,
         **kwargs: Any,
     ) -> None:
         super().__init__()
@@ -871,6 +958,9 @@ class RGSSMBackbone(nn.Module):
         self.use_co_scanning = use_co_scanning
         self.use_relational_highway = use_relational_highway and self.use_relational_composer
         self.use_edge_ssm = use_edge_ssm and self.use_relational_composer
+        self.use_directional_gate = use_directional_gate
+        self.use_polarity_reflection = use_polarity_reflection
+        self.polarity_reflector = HouseholderPolarityReflection(d_model) if use_polarity_reflection else None
 
         self.embedding = NodeEmbedding(
             vocab_size=vocab_size,
@@ -899,6 +989,7 @@ class RGSSMBackbone(nn.Module):
             d_conv=d_conv,
             expand=expand,
             dropout=dropout,
+            use_directional_gate=use_directional_gate,
         )
 
         if self.stage in ("B", "C"):
@@ -909,6 +1000,7 @@ class RGSSMBackbone(nn.Module):
                 d_conv=d_conv,
                 expand=expand,
                 dropout=dropout,
+                use_directional_gate=use_directional_gate,
             )
             self.pooling = build_pooling(pooling_method, d_model, pooling_heads)
             if self.use_co_scanning:
@@ -1013,8 +1105,11 @@ class RGSSMBackbone(nn.Module):
         bias_relation_indices: Optional[torch.Tensor] = None,
         bias_hop_counts: Optional[torch.Tensor] = None,
         padding_mask: Optional[torch.Tensor] = None,
+        polarity_mask: Optional[torch.Tensor] = None,
         **kwargs: Any,
     ) -> torch.Tensor:
+        if polarity_mask is None:
+            polarity_mask = kwargs.get("polarity_mask")
         B, N = concept_ids.shape
         add_pos = not self.use_relational_composer
         node_emb = self.embedding(
@@ -1118,6 +1213,8 @@ class RGSSMBackbone(nn.Module):
             node_reps_a = self.mamba_a.norm(tilde_node_a)
             node_reps_b = self.mamba_b.norm(tilde_node_b)
             node_reps = self.pooling(node_reps_a, node_reps_b)
+            if self.use_polarity_reflection and self.polarity_reflector is not None and polarity_mask is not None:
+                node_reps = self.polarity_reflector(node_reps, mask=polarity_mask)
             return node_reps
 
         # Fallback / Single-stream or Non-co-scanning path
@@ -1134,6 +1231,8 @@ class RGSSMBackbone(nn.Module):
         node_reps_a = self._scatter_sequence(reps_a, order_a_indices, N)
 
         if self.stage == "A" or order_b_indices is None:
+            if self.use_polarity_reflection and self.polarity_reflector is not None and polarity_mask is not None:
+                node_reps_a = self.polarity_reflector(node_reps_a, mask=polarity_mask)
             return node_reps_a
 
         # Order B scan
@@ -1162,6 +1261,8 @@ class RGSSMBackbone(nn.Module):
 
         # Cross-traversal pooling
         node_reps = self.pooling(node_reps_a, node_reps_b)
+        if self.use_polarity_reflection and self.polarity_reflector is not None and polarity_mask is not None:
+            node_reps = self.polarity_reflector(node_reps, mask=polarity_mask)
         return node_reps
 
 
@@ -1211,6 +1312,8 @@ def build_rgssm(
     use_co_scanning: bool = True,
     use_relational_highway: bool = True,
     use_edge_ssm: bool = True,
+    use_directional_gate: bool = True,
+    use_polarity_reflection: bool = True,
     **kwargs: Any,
 ) -> RGSSM:
     """Factory function for building complete RGSSM models.
@@ -1224,6 +1327,8 @@ def build_rgssm(
         use_co_scanning: Whether to use layer-by-layer cross-stream co-scanning.
         use_relational_highway: Whether to re-inject edge relations at every intermediate layer.
         use_edge_ssm: Whether to modulate Mamba discretization step-size Delta based on edge relations.
+        use_directional_gate: Whether to dynamically gate forward/backward directional scans.
+        use_polarity_reflection: Whether to reflect negated concept nodes via Householder involution.
     """
     backbone = RGSSMBackbone(
         d_model=d_model,
@@ -1244,6 +1349,8 @@ def build_rgssm(
         use_co_scanning=use_co_scanning,
         use_relational_highway=use_relational_highway,
         use_edge_ssm=use_edge_ssm,
+        use_directional_gate=use_directional_gate,
+        use_polarity_reflection=use_polarity_reflection,
         **kwargs,
     )
 

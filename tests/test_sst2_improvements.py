@@ -152,6 +152,8 @@ class TestSST2ConfigLoading:
         assert typed.training.dropedge == 0.10
         assert typed.model.use_relational_highway is True
         assert typed.model.use_edge_ssm is True
+        assert typed.model.use_directional_gate is True
+        assert typed.model.use_polarity_reflection is True
 
 
 

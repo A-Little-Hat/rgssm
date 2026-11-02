@@ -693,6 +693,17 @@ class AMRSample:
             [self.graph.nodes[var].is_reentrant for var in self.graph.nodes],
             dtype=torch.bool,
         )
+        # Polarity mask: True for negation attribute nodes ("-") or nodes governed by :polarity
+        is_negated_list = [
+            (
+                self.graph.nodes[var].concept == "-"
+                or any(r == ":polarity" for _, r in self.graph.nodes[var].children)
+                or any(r == ":polarity" for _, r in self.graph.nodes[var].parents)
+            )
+            for var in self.graph.nodes
+        ]
+        self.polarity_mask = torch.tensor(is_negated_list, dtype=torch.bool) if is_negated_list else torch.zeros(0, dtype=torch.bool)
+        self.cached_polarity_mask: Optional[torch.Tensor] = None
 
     def bind_vocab(self, concept_vocab: ConceptVocab, relation_vocab: RelationVocab) -> AMRSample:
         """Pre-compute and cache all vocabulary and relational tensors for fast zero-overhead collation."""
@@ -788,6 +799,7 @@ class AMRSample:
 
         self.cached_adj_matrix = adj_matrix
         self.cached_edge_pairs = edge_pairs
+        self.cached_polarity_mask = self.polarity_mask
         return self
 
 
@@ -1046,6 +1058,7 @@ def _collate_amr_batch_fast(
 
     padding_mask = torch.zeros(batch_size, n_max, dtype=torch.bool)
     reentrant_mask = torch.zeros(batch_size, n_max, dtype=torch.bool)
+    polarity_mask = torch.zeros(batch_size, n_max, dtype=torch.bool)
     bias_num_alt = torch.zeros(batch_size, n_max, dtype=torch.long)
     bias_rel_idx = torch.zeros(batch_size, n_max, dtype=torch.long)
     bias_hop = torch.zeros(batch_size, n_max, dtype=torch.long)
@@ -1111,6 +1124,9 @@ def _collate_amr_batch_fast(
         padding_mask[i, :n] = True
         if sample.reentrant_mask is not None:
             reentrant_mask[i, :n] = sample.reentrant_mask[:n]
+        pol = getattr(sample, "cached_polarity_mask", getattr(sample, "polarity_mask", None))
+        if pol is not None and len(pol) > 0:
+            polarity_mask[i, :min(n, len(pol))] = pol[:min(n, len(pol))]
 
         # Reentrancy biases
         if sample.cached_bias_num_alt is not None:
@@ -1148,6 +1164,7 @@ def _collate_amr_batch_fast(
         "order_b_positions": order_b_pos,
         "padding_mask": padding_mask,
         "reentrant_mask": reentrant_mask,
+        "polarity_mask": polarity_mask,
         "bias_num_alternates": bias_num_alt,
         "bias_relation_indices": bias_rel_idx,
         "bias_hop_counts": bias_hop,
@@ -1198,6 +1215,7 @@ def collate_amr_batch(
     order_b_pos = torch.zeros(batch_size, l_b_max, dtype=torch.long)
     padding_mask = torch.zeros(batch_size, n_max, dtype=torch.bool)
     reentrant_mask = torch.zeros(batch_size, n_max, dtype=torch.bool)
+    polarity_mask = torch.zeros(batch_size, n_max, dtype=torch.bool)
     bias_num_alt = torch.zeros(batch_size, n_max, dtype=torch.long)
     bias_rel_idx = torch.zeros(batch_size, n_max, dtype=torch.long)
     bias_hop = torch.zeros(batch_size, n_max, dtype=torch.long)
@@ -1268,6 +1286,9 @@ def collate_amr_batch(
 
         padding_mask[i, :n] = True
         reentrant_mask[i, :n] = sample.reentrant_mask[:n]
+        pol = getattr(sample, "polarity_mask", None)
+        if pol is not None and len(pol) > 0:
+            polarity_mask[i, :min(n, len(pol))] = pol[:min(n, len(pol))]
 
         ri = sample.reentrancy_info
         for j, var in enumerate(node_vars):
@@ -1296,6 +1317,7 @@ def collate_amr_batch(
         "order_b_positions": order_b_pos,
         "padding_mask": padding_mask,
         "reentrant_mask": reentrant_mask,
+        "polarity_mask": polarity_mask,
         "bias_num_alternates": bias_num_alt,
         "bias_relation_indices": bias_rel_idx,
         "bias_hop_counts": bias_hop,

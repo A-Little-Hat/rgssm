@@ -208,6 +208,8 @@ class ModelConfig:
     use_morphemes: bool = True  # Subword morpheme tokenization (Phase 2)
     use_relational_highway: bool = True  # Multi-layer relational edge re-injection (Phase 8 RS-SSM)
     use_edge_ssm: bool = True  # Edge-modulated Mamba discretization step size (Phase 8 RS-SSM)
+    use_directional_gate: bool = True  # Directional scope controller (Phase 9)
+    use_polarity_reflection: bool = True  # Algebraic Householder polarity reflection (Phase 9)
 
 
 @dataclass

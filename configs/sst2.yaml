@@ -27,6 +27,8 @@ model:
   use_co_scanning: true   # Layer-by-layer cross-stream co-scanning (Phase 4)
   use_relational_highway: true # Multi-layer relational edge re-injection (Phase 8 RS-SSM)
   use_edge_ssm: true           # Edge-modulated Mamba discretization step-size (Phase 8 RS-SSM)
+  use_directional_gate: true   # Directional scope gate for top-down/bottom-up balancing (Phase 9)
+  use_polarity_reflection: true # Householder orthogonal involution for negated concepts (Phase 9)
 
 # ---------- Reentrancy Bias (Stage C) ----------
 bias:

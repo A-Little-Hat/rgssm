@@ -146,6 +146,14 @@ class RGSSMPredictor:
         if "use_edge_ssm" in kwargs:
             use_edge_ssm = kwargs.pop("use_edge_ssm")
 
+        use_directional_gate = any("dir_gate." in k for k in state_dict.keys())
+        if "use_directional_gate" in kwargs:
+            use_directional_gate = kwargs.pop("use_directional_gate")
+
+        use_polarity_reflection = any("polarity_reflector." in k for k in state_dict.keys())
+        if "use_polarity_reflection" in kwargs:
+            use_polarity_reflection = kwargs.pop("use_polarity_reflection")
+
         # Build model with the matching architecture
         model = build_rgssm(
             stage=stage,
@@ -166,6 +174,8 @@ class RGSSMPredictor:
             use_co_scanning=use_co_scanning,
             use_relational_highway=use_relational_highway,
             use_edge_ssm=use_edge_ssm,
+            use_directional_gate=use_directional_gate,
+            use_polarity_reflection=use_polarity_reflection,
             **kwargs,
         )
 

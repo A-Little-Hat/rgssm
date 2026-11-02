@@ -29,6 +29,8 @@ from rgssm.data import (
 from rgssm.models import (
     BidirectionalMambaBlock,
     CrossStreamGate,
+    DirectionalScopeGate,
+    HouseholderPolarityReflection,
     NodeEmbedding,
     PureTorchMambaBlock,
     RelationalSequenceComposer,
@@ -1188,6 +1190,181 @@ class TestRelationalHighwayAndEdgeSSM:
             use_co_scanning=True,
             use_relational_highway=True,
             use_edge_ssm=True,
+            dropout=0.1,
+        )
+
+        optimizer = build_optimizer(model, lr=1e-3)
+        dataset = AMRDataset(graphs)
+        dataset.bind_vocab(c_vocab, r_vocab)
+        batch = collate_amr_batch(dataset.samples, c_vocab, r_vocab)
+
+        metrics = train_step(
+            model=model,
+            batch=batch,
+            optimizer=optimizer,
+            use_rdrop=True,
+            rdrop_alpha=2.0,
+            label_smoothing=0.1,
+        )
+
+        assert "loss" in metrics
+        assert "accuracy" in metrics
+        assert metrics["loss"] > 0.0
+        assert not math.isnan(metrics["loss"])
+
+
+class TestDirectionalScopeAndPolarityReflection:
+    """Unit and integration tests for Phase 9: Directional Scope Controller & Householder Polarity Reflection."""
+
+    def test_directional_scope_gate_shape_and_initialization(self):
+        B, T, D = 3, 7, 32
+        gate_mod = DirectionalScopeGate(d_model=D)
+        out_fwd = torch.randn(B, T, D)
+        out_bwd = torch.randn(B, T, D)
+
+        fwd_gated, bwd_gated = gate_mod(out_fwd, out_bwd)
+        assert fwd_gated.shape == (B, T, D)
+        assert bwd_gated.shape == (B, T, D)
+
+        # Zero-initialization identity: sigmoid(0) = 0.5, 2 * 0.5 = 1.0
+        assert torch.allclose(fwd_gated, out_fwd, atol=1e-6)
+        assert torch.allclose(bwd_gated, out_bwd, atol=1e-6)
+
+    def test_directional_scope_gate_gradient_flow(self):
+        B, T, D = 2, 5, 24
+        gate_mod = DirectionalScopeGate(d_model=D)
+        out_fwd = torch.randn(B, T, D, requires_grad=True)
+        out_bwd = torch.randn(B, T, D, requires_grad=True)
+
+        fwd_gated, bwd_gated = gate_mod(out_fwd, out_bwd)
+        loss = (fwd_gated + bwd_gated).sum()
+        loss.backward()
+
+        assert out_fwd.grad is not None
+        assert out_bwd.grad is not None
+        assert gate_mod.proj.weight.grad is not None
+        assert gate_mod.proj.bias.grad is not None
+        assert gate_mod.proj.weight.grad.abs().sum() > 0
+
+    def test_bidirectional_mamba_directional_gate_step0_equivalence(self):
+        B, T, D = 2, 6, 32
+        torch.manual_seed(42)
+        block_ungated = BidirectionalMambaBlock(d_model=D, use_directional_gate=False)
+        block_gated = BidirectionalMambaBlock(d_model=D, use_directional_gate=True)
+
+        # Sync common weights
+        block_gated.fwd_block.load_state_dict(block_ungated.fwd_block.state_dict())
+        block_gated.bwd_block.load_state_dict(block_ungated.bwd_block.state_dict())
+        block_gated.merge.load_state_dict(block_ungated.merge.state_dict())
+        block_gated.norm.load_state_dict(block_ungated.norm.state_dict())
+
+        x = torch.randn(B, T, D)
+        out_ungated = block_ungated(x)
+        out_gated = block_gated(x)
+
+        # Must match to machine precision at step 0
+        assert torch.allclose(out_ungated, out_gated, atol=1e-6)
+
+    def test_householder_polarity_reflection_algebraic_involution(self):
+        B, N, D = 4, 8, 32
+        reflector = HouseholderPolarityReflection(d_model=D)
+        x = torch.randn(B, N, D)
+
+        # Test pure Householder reflection
+        ref1 = reflector.reflect_pure(x)
+        ref2 = reflector.reflect_pure(ref1)
+
+        # 1. Involution (self-inverse): H(H(x)) = x
+        assert torch.allclose(ref2, x, atol=1e-5), f"Double reflection max diff: {(ref2 - x).abs().max()}"
+
+        # 2. Isometry (norm preservation): ||H(x)|| = ||x||
+        norm_orig = torch.norm(x, p=2, dim=-1)
+        norm_ref = torch.norm(ref1, p=2, dim=-1)
+        assert torch.allclose(norm_ref, norm_orig, atol=1e-5)
+
+    def test_householder_polarity_reflection_zero_init_equivalence(self):
+        B, N, D = 3, 6, 32
+        reflector = HouseholderPolarityReflection(d_model=D)
+        x = torch.randn(B, N, D)
+        mask = torch.tensor([[True, False, True, False, False, True],
+                             [False, True, False, True, False, False],
+                             [True, True, True, False, False, False]], dtype=torch.bool)
+
+        # At gamma = 0.0 (initialization), output must equal input identically
+        out = reflector(x, mask=mask)
+        assert torch.equal(out, x)
+
+    def test_householder_polarity_reflection_gradient_flow(self):
+        B, N, D = 2, 5, 24
+        reflector = HouseholderPolarityReflection(d_model=D)
+        # Enable reflection
+        reflector.gamma.data.fill_(1.0)
+        x = torch.randn(B, N, D, requires_grad=True)
+        mask = torch.tensor([[True, False, True, False, False],
+                             [False, True, False, False, True]], dtype=torch.bool)
+
+        out = reflector(x, mask=mask)
+        loss = out.sum()
+        loss.backward()
+
+        assert x.grad is not None
+        assert reflector.v_pol.grad is not None
+        assert reflector.v_pol.grad.abs().sum() > 0
+        assert reflector.gamma.grad is not None
+
+    def test_amr_sample_and_collate_emits_polarity_mask(self):
+        import penman
+        from rgssm.data import AMRGraph, AMRSample, ReentrancyInfo, generate_dual_traversal
+
+        pen = "(c / contain-01 :polarity - :ARG1 (w / wit))"
+        pg = penman.decode(pen)
+        g = AMRGraph.from_penman_graph(pg)
+        dt = generate_dual_traversal(g)
+        ri = ReentrancyInfo.from_graph(g)
+        sample = AMRSample(graph=g, dual_traversal=dt, reentrancy_info=ri)
+
+        assert hasattr(sample, "polarity_mask")
+        assert sample.polarity_mask.shape[0] == g.num_nodes
+        # 'c' (governed by polarity) and '_attr_0' ('-') should have polarity_mask = True
+        c_idx = sample.node_to_idx["c"]
+        attr_idx = sample.node_to_idx["_attr_0"]
+        w_idx = sample.node_to_idx["w"]
+        assert sample.polarity_mask[c_idx] is True or sample.polarity_mask[c_idx].item() is True
+        assert sample.polarity_mask[attr_idx] is True or sample.polarity_mask[attr_idx].item() is True
+        assert sample.polarity_mask[w_idx] is False or sample.polarity_mask[w_idx].item() is False
+
+        c_vocab = ConceptVocab.from_graphs([g])
+        r_vocab = RelationVocab.from_graphs([g])
+        sample.bind_vocab(c_vocab, r_vocab)
+
+        batch = collate_amr_batch([sample], c_vocab, r_vocab)
+        assert "polarity_mask" in batch
+        assert batch["polarity_mask"].shape == (1, g.num_nodes)
+        assert batch["polarity_mask"][0, c_idx].item() is True
+        assert batch["polarity_mask"][0, attr_idx].item() is True
+        assert batch["polarity_mask"][0, w_idx].item() is False
+
+    def test_phase9_end_to_end_train_step(self):
+        graphs = load_sample_graphs()
+        for i, g in enumerate(graphs):
+            g.label = i % 2
+        c_vocab = ConceptVocab.from_graphs(graphs)
+        r_vocab = RelationVocab.from_graphs(graphs)
+
+        model = build_rgssm(
+            stage="C",
+            task="graph_classification",
+            vocab_size=len(c_vocab),
+            d_model=32,
+            n_layers=2,
+            num_relations=len(r_vocab),
+            num_classes=2,
+            graph_readout="root_anchored",
+            use_co_scanning=True,
+            use_relational_highway=True,
+            use_edge_ssm=True,
+            use_directional_gate=True,
+            use_polarity_reflection=True,
             dropout=0.1,
         )
 

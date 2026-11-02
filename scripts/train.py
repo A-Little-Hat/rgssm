@@ -152,6 +152,8 @@ def main() -> int:
     use_morphemes = getattr(typed.model, "use_morphemes", True)
     use_relational_highway = getattr(typed.model, "use_relational_highway", True)
     use_edge_ssm = getattr(typed.model, "use_edge_ssm", True)
+    use_directional_gate = getattr(typed.model, "use_directional_gate", True)
+    use_polarity_reflection = getattr(typed.model, "use_polarity_reflection", True)
     model = build_rgssm(
         stage=typed.model.stage,
         task=task,
@@ -170,6 +172,8 @@ def main() -> int:
         use_morphemes=use_morphemes,
         use_relational_highway=use_relational_highway,
         use_edge_ssm=use_edge_ssm,
+        use_directional_gate=use_directional_gate,
+        use_polarity_reflection=use_polarity_reflection,
     )
 
     # Load pretrained backbone if specified
