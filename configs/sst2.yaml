@@ -25,6 +25,8 @@ model:
   dropout: 0.3            # Increased to 0.3 for anti-overfitting
   stage: C                # Dual-traversal + reentrancy bias
   use_co_scanning: true   # Layer-by-layer cross-stream co-scanning (Phase 4)
+  use_relational_highway: true # Multi-layer relational edge re-injection (Phase 8 RS-SSM)
+  use_edge_ssm: true           # Edge-modulated Mamba discretization step-size (Phase 8 RS-SSM)
 
 # ---------- Reentrancy Bias (Stage C) ----------
 bias:

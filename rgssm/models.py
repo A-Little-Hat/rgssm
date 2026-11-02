@@ -164,6 +164,7 @@ class PureTorchMambaBlock(nn.Module):
         x: torch.Tensor,
         reentrancy_bias: Optional[torch.Tensor] = None,
         bias: Optional[torch.Tensor] = None,
+        rel_delta_bias: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
         if reentrancy_bias is None and bias is not None:
             reentrancy_bias = bias
@@ -188,6 +189,10 @@ class PureTorchMambaBlock(nn.Module):
         # Reentrancy step-size bias injection
         if reentrancy_bias is not None:
             dt = dt + reentrancy_bias
+
+        # Edge-SSM: Relational step-size modulation
+        if rel_delta_bias is not None:
+            dt = dt + rel_delta_bias
 
         # Run selective scan
         A = -torch.exp(self.A_log.float())
@@ -229,14 +234,16 @@ class BidirectionalMambaBlock(nn.Module):
         self,
         x: torch.Tensor,
         reentrancy_bias: Optional[torch.Tensor] = None,
+        rel_delta_bias: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
         # Forward scan
-        out_fwd = self.fwd_block(x, reentrancy_bias=reentrancy_bias)
+        out_fwd = self.fwd_block(x, reentrancy_bias=reentrancy_bias, rel_delta_bias=rel_delta_bias)
 
         # Backward scan (reverse sequence, scan, reverse back)
         x_rev = torch.flip(x, dims=[1])
         bias_rev = torch.flip(reentrancy_bias, dims=[1]) if reentrancy_bias is not None else None
-        out_bwd_rev = self.bwd_block(x_rev, reentrancy_bias=bias_rev)
+        rel_rev = torch.flip(rel_delta_bias, dims=[1]) if rel_delta_bias is not None else None
+        out_bwd_rev = self.bwd_block(x_rev, reentrancy_bias=bias_rev, rel_delta_bias=rel_rev)
         out_bwd = torch.flip(out_bwd_rev, dims=[1])
 
         # Concatenate and project back to d_model with residual
@@ -275,9 +282,10 @@ class StackedBidirectionalMamba(nn.Module):
         self,
         x: torch.Tensor,
         reentrancy_bias: Optional[torch.Tensor] = None,
+        rel_delta_bias: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
         for layer in self.layers:
-            x = layer(x, reentrancy_bias=reentrancy_bias)
+            x = layer(x, reentrancy_bias=reentrancy_bias, rel_delta_bias=rel_delta_bias)
             x = self.dropout(x)
         return self.norm(x)
 
@@ -850,6 +858,8 @@ class RGSSMBackbone(nn.Module):
         d_ngram: Optional[int] = None,
         max_senses: int = 128,
         use_co_scanning: bool = True,
+        use_relational_highway: bool = True,
+        use_edge_ssm: bool = True,
         **kwargs: Any,
     ) -> None:
         super().__init__()
@@ -859,6 +869,8 @@ class RGSSMBackbone(nn.Module):
         self.use_relational_composer = use_relational_composer
         self.use_morphemes = use_morphemes
         self.use_co_scanning = use_co_scanning
+        self.use_relational_highway = use_relational_highway and self.use_relational_composer
+        self.use_edge_ssm = use_edge_ssm and self.use_relational_composer
 
         self.embedding = NodeEmbedding(
             vocab_size=vocab_size,
@@ -917,6 +929,46 @@ class RGSSMBackbone(nn.Module):
                 num_relations=num_relations,
             )
 
+        # RS-SSM: Relational Highway & Edge-SSM modules
+        d_inner = int(expand * d_model)
+        d_rel = self.composer.d_rel if self.composer is not None else min(64, max(16, d_model // 4))
+
+        if self.use_relational_highway and n_layers > 1:
+            self.rel_highway_a = nn.ModuleList([
+                nn.Linear(d_rel, d_model) for _ in range(n_layers - 1)
+            ])
+            for lin in self.rel_highway_a:
+                nn.init.zeros_(lin.weight)
+                nn.init.zeros_(lin.bias)
+
+            if self.stage in ("B", "C"):
+                self.rel_highway_b = nn.ModuleList([
+                    nn.Linear(d_rel, d_model) for _ in range(n_layers - 1)
+                ])
+                for lin in self.rel_highway_b:
+                    nn.init.zeros_(lin.weight)
+                    nn.init.zeros_(lin.bias)
+            else:
+                self.rel_highway_b = None
+        else:
+            self.rel_highway_a = None
+            self.rel_highway_b = None
+
+        if self.use_edge_ssm:
+            self.rel_delta_proj_a = nn.Linear(d_rel, d_inner)
+            nn.init.zeros_(self.rel_delta_proj_a.weight)
+            nn.init.zeros_(self.rel_delta_proj_a.bias)
+
+            if self.stage in ("B", "C"):
+                self.rel_delta_proj_b = nn.Linear(d_rel, d_inner)
+                nn.init.zeros_(self.rel_delta_proj_b.weight)
+                nn.init.zeros_(self.rel_delta_proj_b.bias)
+            else:
+                self.rel_delta_proj_b = None
+        else:
+            self.rel_delta_proj_a = None
+            self.rel_delta_proj_b = None
+
     def num_parameters(self) -> int:
         return sum(p.numel() for p in self.parameters() if p.requires_grad)
 
@@ -973,6 +1025,23 @@ class RGSSMBackbone(nn.Module):
             add_pos=add_pos,
         )
 
+        # Precompute relation embeddings for Relational Highway & Edge-SSM
+        rel_emb_a = None
+        delta_bias_a = None
+        if self.composer is not None and order_a_relation_ids is not None:
+            rel_ids_a = order_a_relation_ids.clamp(0, self.composer.relation_embed.num_embeddings - 1)
+            rel_emb_a = self.composer.relation_embed(rel_ids_a)
+            if self.use_edge_ssm and self.rel_delta_proj_a is not None:
+                delta_bias_a = self.rel_delta_proj_a(rel_emb_a)
+
+        rel_emb_b = None
+        delta_bias_b = None
+        if self.composer is not None and order_b_relation_ids is not None:
+            rel_ids_b = order_b_relation_ids.clamp(0, self.composer.relation_embed.num_embeddings - 1)
+            rel_emb_b = self.composer.relation_embed(rel_ids_b)
+            if self.use_edge_ssm and self.rel_delta_proj_b is not None:
+                delta_bias_b = self.rel_delta_proj_b(rel_emb_b)
+
         run_co_scanning = (
             self.use_co_scanning
             and self.cross_gates is not None
@@ -1016,12 +1085,14 @@ class RGSSMBackbone(nn.Module):
             tilde_node_b = None
 
             for l in range(n_layers):
-                # Run layer l of stream A
-                h_a = self.mamba_a.layers[l](seq_a)
+                # Run layer l of stream A with Edge-SSM delta modulation
+                h_a = self.mamba_a.layers[l](seq_a, rel_delta_bias=delta_bias_a)
                 h_a = self.mamba_a.dropout(h_a)
 
-                # Run layer l of stream B
-                h_b = self.mamba_b.layers[l](seq_b, reentrancy_bias=reentrancy_bias)
+                # Run layer l of stream B with Edge-SSM delta modulation and reentrancy bias
+                h_b = self.mamba_b.layers[l](
+                    seq_b, reentrancy_bias=reentrancy_bias, rel_delta_bias=delta_bias_b
+                )
                 h_b = self.mamba_b.dropout(h_b)
 
                 # Project sequence representations to canonical node space
@@ -1033,10 +1104,15 @@ class RGSSMBackbone(nn.Module):
                     node_h_a, node_h_b, padding_mask=padding_mask
                 )
 
-                # Regather to sequence representations for next layer
+                # Regather to sequence representations for next layer with Relational Highway
                 if l < n_layers - 1:
                     seq_a = self._gather_sequence(tilde_node_a, order_a_indices)
+                    if self.use_relational_highway and self.rel_highway_a is not None and rel_emb_a is not None:
+                        seq_a = seq_a + self.rel_highway_a[l](rel_emb_a)
+
                     seq_b = self._gather_sequence(tilde_node_b, order_b_indices)
+                    if self.use_relational_highway and self.rel_highway_b is not None and rel_emb_b is not None:
+                        seq_b = seq_b + self.rel_highway_b[l](rel_emb_b)
 
             # Apply final normalization and cross-traversal pooling
             node_reps_a = self.mamba_a.norm(tilde_node_a)
@@ -1054,7 +1130,7 @@ class RGSSMBackbone(nn.Module):
                 depths=order_a_depths,
                 positions=order_a_positions,
             )
-        reps_a = self.mamba_a(seq_a)
+        reps_a = self.mamba_a(seq_a, rel_delta_bias=delta_bias_a)
         node_reps_a = self._scatter_sequence(reps_a, order_a_indices, N)
 
         if self.stage == "A" or order_b_indices is None:
@@ -1079,7 +1155,9 @@ class RGSSMBackbone(nn.Module):
             )
             reentrancy_bias = self._gather_sequence(node_bias, order_b_indices)
 
-        reps_b = self.mamba_b(seq_b, reentrancy_bias=reentrancy_bias)
+        reps_b = self.mamba_b(
+            seq_b, reentrancy_bias=reentrancy_bias, rel_delta_bias=delta_bias_b
+        )
         node_reps_b = self._scatter_sequence(reps_b, order_b_indices, N)
 
         # Cross-traversal pooling
@@ -1131,6 +1209,8 @@ def build_rgssm(
     d_ngram: Optional[int] = None,
     max_senses: int = 128,
     use_co_scanning: bool = True,
+    use_relational_highway: bool = True,
+    use_edge_ssm: bool = True,
     **kwargs: Any,
 ) -> RGSSM:
     """Factory function for building complete RGSSM models.
@@ -1142,6 +1222,8 @@ def build_rgssm(
         use_relational_composer: Whether to compose relation, depth, and sequence position embeddings.
         use_morphemes: Whether to use subword morpheme tokenization for zero-OOV.
         use_co_scanning: Whether to use layer-by-layer cross-stream co-scanning.
+        use_relational_highway: Whether to re-inject edge relations at every intermediate layer.
+        use_edge_ssm: Whether to modulate Mamba discretization step-size Delta based on edge relations.
     """
     backbone = RGSSMBackbone(
         d_model=d_model,
@@ -1160,6 +1242,8 @@ def build_rgssm(
         d_ngram=d_ngram,
         max_senses=max_senses,
         use_co_scanning=use_co_scanning,
+        use_relational_highway=use_relational_highway,
+        use_edge_ssm=use_edge_ssm,
         **kwargs,
     )
 

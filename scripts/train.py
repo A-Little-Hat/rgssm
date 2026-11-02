@@ -150,6 +150,8 @@ def main() -> int:
     use_co_scanning = getattr(typed.model, "use_co_scanning", True)
     use_relational_composer = getattr(typed.model, "use_relational_composer", True)
     use_morphemes = getattr(typed.model, "use_morphemes", True)
+    use_relational_highway = getattr(typed.model, "use_relational_highway", True)
+    use_edge_ssm = getattr(typed.model, "use_edge_ssm", True)
     model = build_rgssm(
         stage=typed.model.stage,
         task=task,
@@ -166,6 +168,8 @@ def main() -> int:
         use_co_scanning=use_co_scanning,
         use_relational_composer=use_relational_composer,
         use_morphemes=use_morphemes,
+        use_relational_highway=use_relational_highway,
+        use_edge_ssm=use_edge_ssm,
     )
 
     # Load pretrained backbone if specified

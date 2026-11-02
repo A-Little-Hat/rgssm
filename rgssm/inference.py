@@ -138,6 +138,14 @@ class RGSSMPredictor:
         if "use_co_scanning" in kwargs:
             use_co_scanning = kwargs.pop("use_co_scanning")
 
+        use_relational_highway = any("backbone.rel_highway_a." in k for k in state_dict.keys())
+        if "use_relational_highway" in kwargs:
+            use_relational_highway = kwargs.pop("use_relational_highway")
+
+        use_edge_ssm = any("backbone.rel_delta_proj_a." in k for k in state_dict.keys())
+        if "use_edge_ssm" in kwargs:
+            use_edge_ssm = kwargs.pop("use_edge_ssm")
+
         # Build model with the matching architecture
         model = build_rgssm(
             stage=stage,
@@ -156,6 +164,8 @@ class RGSSMPredictor:
             use_relational_composer=use_relational_composer,
             use_morphemes=use_morphemes,
             use_co_scanning=use_co_scanning,
+            use_relational_highway=use_relational_highway,
+            use_edge_ssm=use_edge_ssm,
             **kwargs,
         )
 

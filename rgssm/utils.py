@@ -206,6 +206,8 @@ class ModelConfig:
     use_co_scanning: bool = True  # Layer-by-layer cross-stream co-scanning (Phase 4)
     use_relational_composer: bool = True  # Composite relational encodings (Phase 1)
     use_morphemes: bool = True  # Subword morpheme tokenization (Phase 2)
+    use_relational_highway: bool = True  # Multi-layer relational edge re-injection (Phase 8 RS-SSM)
+    use_edge_ssm: bool = True  # Edge-modulated Mamba discretization step size (Phase 8 RS-SSM)
 
 
 @dataclass
@@ -251,7 +253,7 @@ class TrainingConfig:
 class TaskConfig:
     task: str = "denoising"  # denoising | graph_classification | node_classification
     num_classes: int = 2
-    graph_readout: str = "mean"  # mean | attention - graph-level pooling for classification
+    graph_readout: str = "mean"  # mean | attention | root_anchored - graph-level pooling for classification
 
 
 @dataclass

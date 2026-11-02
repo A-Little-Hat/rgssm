@@ -150,6 +150,8 @@ class TestSST2ConfigLoading:
         assert typed.training.use_ema is True
         assert typed.training.use_rdrop is True
         assert typed.training.dropedge == 0.10
+        assert typed.model.use_relational_highway is True
+        assert typed.model.use_edge_ssm is True
 
 
 

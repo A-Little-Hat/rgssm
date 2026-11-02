@@ -27,8 +27,10 @@ from rgssm.data import (
     load_sample_graphs,
 )
 from rgssm.models import (
+    BidirectionalMambaBlock,
     CrossStreamGate,
     NodeEmbedding,
+    PureTorchMambaBlock,
     RelationalSequenceComposer,
     RGSSMBackbone,
     RootAnchoredAttentionReadout,
@@ -1033,6 +1035,160 @@ class TestRootAnchoredHierarchicalReadout:
             num_classes=2,
             graph_readout="root_anchored",
             use_co_scanning=True,
+        )
+
+        optimizer = build_optimizer(model, lr=1e-3)
+        dataset = AMRDataset(graphs)
+        dataset.bind_vocab(c_vocab, r_vocab)
+        batch = collate_amr_batch(dataset.samples, c_vocab, r_vocab)
+
+        metrics = train_step(
+            model=model,
+            batch=batch,
+            optimizer=optimizer,
+            use_rdrop=True,
+            rdrop_alpha=2.0,
+            label_smoothing=0.1,
+        )
+
+        assert "loss" in metrics
+        assert "accuracy" in metrics
+        assert metrics["loss"] > 0.0
+        assert not math.isnan(metrics["loss"])
+
+
+class TestRelationalHighwayAndEdgeSSM:
+    """Unit tests for Phase 8: Relational Highway & Edge-SSM (RS-SSM)."""
+
+    def test_edge_ssm_mamba_block_delta_modulation(self):
+        B, L, D = 2, 8, 32
+        mamba_block = PureTorchMambaBlock(d_model=D, d_state=8, d_conv=4, expand=2)
+        x = torch.randn(B, L, D)
+        rel_delta_bias = torch.randn(B, L, mamba_block.d_inner, requires_grad=True)
+
+        # Baseline without modulation
+        out_base = mamba_block(x)
+        # With edge-SSM modulation
+        out_mod = mamba_block(x, rel_delta_bias=rel_delta_bias)
+
+        assert out_mod.shape == (B, L, D)
+        assert not torch.allclose(out_base, out_mod)
+
+        # Gradient flow to delta bias
+        loss = out_mod.sum()
+        loss.backward()
+        assert rel_delta_bias.grad is not None
+        assert not torch.isnan(rel_delta_bias.grad).any()
+
+    def test_bidirectional_mamba_rel_delta_bias(self):
+        B, L, D = 2, 6, 32
+        block = BidirectionalMambaBlock(d_model=D, d_state=8, d_conv=4, expand=2)
+        x = torch.randn(B, L, D)
+        rel_delta_bias = torch.randn(B, L, block.fwd_block.d_inner)
+
+        out = block(x, rel_delta_bias=rel_delta_bias)
+        assert out.shape == (B, L, D)
+        assert not torch.isnan(out).any()
+
+    def test_relational_highway_gradient_flow(self):
+        B, N = 2, 6
+        graphs = load_sample_graphs()[:2]
+        c_vocab = ConceptVocab.from_graphs(graphs)
+        r_vocab = RelationVocab.from_graphs(graphs)
+
+        backbone = RGSSMBackbone(
+            vocab_size=len(c_vocab),
+            d_model=32,
+            n_layers=3,
+            num_relations=len(r_vocab),
+            stage="C",
+            use_co_scanning=True,
+            use_relational_highway=True,
+            use_edge_ssm=True,
+        )
+
+        assert backbone.rel_highway_a is not None
+        assert len(backbone.rel_highway_a) == 2  # n_layers - 1
+        assert backbone.rel_highway_b is not None
+        assert len(backbone.rel_highway_b) == 2
+        assert backbone.rel_delta_proj_a is not None
+        assert backbone.rel_delta_proj_b is not None
+
+        dataset = AMRDataset(graphs)
+        dataset.bind_vocab(c_vocab, r_vocab)
+        batch = collate_amr_batch(dataset.samples, c_vocab, r_vocab)
+
+        out = backbone(**batch)
+        loss = out.sum()
+        loss.backward()
+
+        # Check gradients in highway layers and delta projections
+        assert backbone.rel_highway_a[0].weight.grad is not None
+        assert backbone.rel_highway_b[0].weight.grad is not None
+        assert backbone.rel_delta_proj_a.weight.grad is not None
+        assert backbone.rel_delta_proj_b.weight.grad is not None
+        assert backbone.composer.relation_embed.weight.grad is not None
+
+    def test_rs_ssm_zero_initialization_equivalence(self):
+        """Zero-initialized highway and delta projection must produce mathematically identical
+        outputs to a model without highway/edge-SSM at step 0 (guaranteeing exact checkpoint compatibility).
+        """
+        graphs = load_sample_graphs()[:2]
+        c_vocab = ConceptVocab.from_graphs(graphs)
+        r_vocab = RelationVocab.from_graphs(graphs)
+
+        torch.manual_seed(42)
+        model_rs = build_rgssm(
+            stage="C",
+            task="graph_classification",
+            vocab_size=len(c_vocab),
+            d_model=32,
+            n_layers=2,
+            num_relations=len(r_vocab),
+            num_classes=2,
+            use_co_scanning=True,
+            use_relational_highway=True,
+            use_edge_ssm=True,
+            dropout=0.0,
+        )
+
+        dataset = AMRDataset(graphs)
+        dataset.bind_vocab(c_vocab, r_vocab)
+        batch = collate_amr_batch(dataset.samples, c_vocab, r_vocab)
+
+        model_rs.eval()
+        with torch.no_grad():
+            out_rs = model_rs(**batch)
+
+        # Disable highway and edge-SSM flags
+        model_rs.backbone.use_relational_highway = False
+        model_rs.backbone.use_edge_ssm = False
+        with torch.no_grad():
+            out_vanilla = model_rs(**batch)
+
+        # Must be bitwise identical due to zero-init
+        assert torch.allclose(out_rs, out_vanilla, atol=1e-6)
+
+    def test_rs_ssm_end_to_end_train_step(self):
+        graphs = load_sample_graphs()
+        for i, g in enumerate(graphs):
+            g.label = i % 2
+        c_vocab = ConceptVocab.from_graphs(graphs)
+        r_vocab = RelationVocab.from_graphs(graphs)
+
+        model = build_rgssm(
+            stage="C",
+            task="graph_classification",
+            vocab_size=len(c_vocab),
+            d_model=32,
+            n_layers=2,
+            num_relations=len(r_vocab),
+            num_classes=2,
+            graph_readout="root_anchored",
+            use_co_scanning=True,
+            use_relational_highway=True,
+            use_edge_ssm=True,
+            dropout=0.1,
         )
 
         optimizer = build_optimizer(model, lr=1e-3)
