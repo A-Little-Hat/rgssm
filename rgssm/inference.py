@@ -182,7 +182,9 @@ class RGSSMPredictor:
             graph = amr_input
         dt = generate_dual_traversal(graph)
         ri = ReentrancyInfo.from_graph(graph)
-        return AMRSample(graph=graph, dual_traversal=dt, reentrancy_info=ri)
+        sample = AMRSample(graph=graph, dual_traversal=dt, reentrancy_info=ri, label=getattr(graph, "label", None))
+        sample.bind_vocab(self.concept_vocab, self.relation_vocab)
+        return sample
 
     def _collate_and_move(self, samples: List[AMRSample]) -> Dict[str, torch.Tensor]:
         """Collate samples into a batch and move to device."""

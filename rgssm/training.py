@@ -411,6 +411,13 @@ class RGSSMTrainer:
         self.val_dataset = val_dataset
         self.concept_vocab = concept_vocab
         self.relation_vocab = relation_vocab
+
+        # Bind vocabularies to datasets if not already pre-bound
+        if self.concept_vocab is not None and self.relation_vocab is not None:
+            if hasattr(self.train_dataset, "bind_vocab") and getattr(self.train_dataset, "concept_vocab", None) is None:
+                self.train_dataset.bind_vocab(self.concept_vocab, self.relation_vocab)
+            if self.val_dataset is not None and hasattr(self.val_dataset, "bind_vocab") and getattr(self.val_dataset, "concept_vocab", None) is None:
+                self.val_dataset.bind_vocab(self.concept_vocab, self.relation_vocab)
         self.batch_size = batch_size
         self.lr = lr
         self.weight_decay = weight_decay

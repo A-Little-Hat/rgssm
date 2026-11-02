@@ -647,7 +647,24 @@ class AMRSample:
     order_b_relation_labels: Optional[List[Optional[str]]] = None
     order_a_depths: Optional[torch.Tensor] = None
     order_b_depths: Optional[torch.Tensor] = None
+    order_a_pos: Optional[torch.Tensor] = None
+    order_b_pos: Optional[torch.Tensor] = None
     reentrant_mask: Optional[torch.Tensor] = None
+
+    # Pre-cached vocabulary and relational tensors for fast in-memory collation
+    cached_concept_ids: Optional[torch.Tensor] = None
+    cached_sense_ids: Optional[torch.Tensor] = None
+    cached_ngram_ids: Optional[torch.Tensor] = None
+    cached_ngram_lens: Optional[torch.Tensor] = None
+    cached_max_k: int = 1
+    cached_order_a_rel_ids: Optional[torch.Tensor] = None
+    cached_order_b_rel_ids: Optional[torch.Tensor] = None
+    cached_bias_num_alt: Optional[torch.Tensor] = None
+    cached_bias_rel_idx: Optional[torch.Tensor] = None
+    cached_bias_hop: Optional[torch.Tensor] = None
+    cached_has_alt_mask: Optional[torch.Tensor] = None
+    cached_adj_matrix: Optional[torch.Tensor] = None
+    cached_edge_pairs: Optional[List[Tuple[int, int]]] = None
 
     def __post_init__(self) -> None:
         if self.node_to_idx is None:
@@ -670,10 +687,108 @@ class AMRSample:
             [s.depth for s in self.dual_traversal.order_b.steps],
             dtype=torch.long,
         )
+        self.order_a_pos = torch.arange(self.order_a_indices.shape[0], dtype=torch.long)
+        self.order_b_pos = torch.arange(self.order_b_indices.shape[0], dtype=torch.long)
         self.reentrant_mask = torch.tensor(
             [self.graph.nodes[var].is_reentrant for var in self.graph.nodes],
             dtype=torch.bool,
         )
+
+    def bind_vocab(self, concept_vocab: ConceptVocab, relation_vocab: RelationVocab) -> AMRSample:
+        """Pre-compute and cache all vocabulary and relational tensors for fast zero-overhead collation."""
+        n = self.graph.num_nodes
+        node_vars = list(self.graph.nodes.keys())
+        var_to_idx = self.node_to_idx
+
+        # 1. Concept IDs and morpheme decomposition
+        c_ids = []
+        s_ids = []
+        ng_lens = []
+        ng_list = []
+        for var in node_vars:
+            c_str = self.graph.nodes[var].concept
+            c_ids.append(concept_vocab.encode(c_str))
+            s_id, ng_ids = extract_morpheme_info(c_str)
+            s_ids.append(s_id)
+            ng_lens.append(len(ng_ids))
+            ng_list.append(ng_ids)
+
+        self.cached_concept_ids = torch.tensor(c_ids, dtype=torch.long)
+        self.cached_sense_ids = torch.tensor(s_ids, dtype=torch.long)
+        self.cached_ngram_lens = torch.tensor(ng_lens, dtype=torch.long)
+
+        max_k = max((len(ng) for ng in ng_list), default=1)
+        max_k = max(max_k, 1)
+        ngram_tensor = torch.zeros(n, max_k, dtype=torch.long)
+        for j, ng in enumerate(ng_list):
+            if len(ng) > 0:
+                ngram_tensor[j, :len(ng)] = torch.tensor(ng, dtype=torch.long)
+        self.cached_ngram_ids = ngram_tensor
+        self.cached_max_k = max_k
+
+        # 2. Relational step sequence IDs for dual traversals
+        if self.order_a_relation_labels is not None:
+            r_a_ids = [
+                relation_vocab.encode(lbl) if lbl is not None else relation_vocab.encode(":root")
+                for lbl in self.order_a_relation_labels
+            ]
+            self.cached_order_a_rel_ids = torch.tensor(r_a_ids, dtype=torch.long)
+        else:
+            self.cached_order_a_rel_ids = torch.zeros(
+                self.order_a_indices.shape[0] if self.order_a_indices is not None else 0,
+                dtype=torch.long,
+            )
+
+        if self.order_b_relation_labels is not None:
+            r_b_ids = [
+                relation_vocab.encode(lbl) if lbl is not None else relation_vocab.encode(":root")
+                for lbl in self.order_b_relation_labels
+            ]
+            self.cached_order_b_rel_ids = torch.tensor(r_b_ids, dtype=torch.long)
+        else:
+            self.cached_order_b_rel_ids = torch.zeros(
+                self.order_b_indices.shape[0] if self.order_b_indices is not None else 0,
+                dtype=torch.long,
+            )
+
+        # 3. Reentrancy bias features
+        bias_num_alt = torch.zeros(n, dtype=torch.long)
+        bias_rel_idx = torch.zeros(n, dtype=torch.long)
+        bias_hop = torch.zeros(n, dtype=torch.long)
+        has_alt = [False] * n
+
+        ri = self.reentrancy_info
+        if ri is not None and hasattr(ri, "alternate_paths"):
+            for j, var in enumerate(node_vars):
+                if var in ri.alternate_paths:
+                    paths = ri.alternate_paths[var]
+                    bias_num_alt[j] = len(paths)
+                    if paths:
+                        has_alt[j] = True
+                        _, role, hops = paths[0]
+                        bias_rel_idx[j] = relation_vocab.encode(role)
+                        bias_hop[j] = max(hops, 0)
+
+        self.cached_bias_num_alt = bias_num_alt
+        self.cached_bias_rel_idx = bias_rel_idx
+        self.cached_bias_hop = bias_hop
+        self.cached_has_alt_mask = torch.tensor(has_alt, dtype=torch.bool)
+
+        # 4. Adjacency matrix and edge pairs
+        adj_matrix = torch.zeros(n, n, dtype=torch.bool)
+        edge_pairs: List[Tuple[int, int]] = []
+        for j, var in enumerate(node_vars):
+            node = self.graph.nodes[var]
+            for child_var, _role in node.children:
+                if child_var in var_to_idx:
+                    ci = var_to_idx[child_var]
+                    edge_pairs.append((j, ci))
+                    adj_matrix[j, ci] = True
+                    adj_matrix[ci, j] = True
+
+        self.cached_adj_matrix = adj_matrix
+        self.cached_edge_pairs = edge_pairs
+        return self
 
 
 class AMRDataset(Dataset):
@@ -686,12 +801,22 @@ class AMRDataset(Dataset):
             dt = generate_dual_traversal(graph)
             ri = ReentrancyInfo.from_graph(graph)
             self.samples.append(AMRSample(graph=graph, dual_traversal=dt, reentrancy_info=ri, label=graph.label))
+        self.concept_vocab: Optional[ConceptVocab] = None
+        self.relation_vocab: Optional[RelationVocab] = None
 
     def __len__(self) -> int:
         return len(self.samples)
 
     def __getitem__(self, idx: int) -> AMRSample:
         return self.samples[idx]
+
+    def bind_vocab(self, concept_vocab: ConceptVocab, relation_vocab: RelationVocab) -> AMRDataset:
+        """Bind vocabularies and pre-compute cached collation tensors for all samples."""
+        self.concept_vocab = concept_vocab
+        self.relation_vocab = relation_vocab
+        for sample in self.samples:
+            sample.bind_vocab(concept_vocab, relation_vocab)
+        return self
 
     @classmethod
     def from_corpus_file(cls, filepath: str) -> AMRDataset:
@@ -709,6 +834,8 @@ class AMRDataset(Dataset):
             matched_samples = list(self.samples)
         filtered.samples = matched_samples
         filtered.graphs = [s.graph for s in matched_samples]
+        filtered.concept_vocab = getattr(self, "concept_vocab", None)
+        filtered.relation_vocab = getattr(self, "relation_vocab", None)
         return filtered
 
 
@@ -889,6 +1016,151 @@ class RelationVocab:
         return vocab
 
 
+def _collate_amr_batch_fast(
+    samples: List[AMRSample],
+    relation_vocab: RelationVocab,
+    max_nodes: int = 512,
+    dropedge_rate: float = 0.0,
+) -> Dict[str, torch.Tensor]:
+    """Fast-path collation using pre-computed in-memory tensors with vectorized slice copies."""
+    batch_size = len(samples)
+    n_max = min(max(s.graph.num_nodes for s in samples), max_nodes)
+    l_a_max = max(s.order_a_indices.shape[0] for s in samples)
+    l_b_max = max(s.order_b_indices.shape[0] for s in samples)
+
+    max_k = max((getattr(s, "cached_max_k", 1) for s in samples), default=1)
+
+    concept_ids = torch.zeros(batch_size, n_max, dtype=torch.long)
+    concept_sense_ids = torch.zeros(batch_size, n_max, dtype=torch.long)
+    concept_ngram_lens = torch.zeros(batch_size, n_max, dtype=torch.long)
+    concept_ngram_ids = torch.zeros(batch_size, n_max, max_k, dtype=torch.long)
+
+    order_a = torch.zeros(batch_size, l_a_max, dtype=torch.long)
+    order_b = torch.zeros(batch_size, l_b_max, dtype=torch.long)
+    order_a_rel = torch.zeros(batch_size, l_a_max, dtype=torch.long)
+    order_b_rel = torch.zeros(batch_size, l_b_max, dtype=torch.long)
+    order_a_depths = torch.zeros(batch_size, l_a_max, dtype=torch.long)
+    order_b_depths = torch.zeros(batch_size, l_b_max, dtype=torch.long)
+    order_a_pos = torch.zeros(batch_size, l_a_max, dtype=torch.long)
+    order_b_pos = torch.zeros(batch_size, l_b_max, dtype=torch.long)
+
+    padding_mask = torch.zeros(batch_size, n_max, dtype=torch.bool)
+    reentrant_mask = torch.zeros(batch_size, n_max, dtype=torch.bool)
+    bias_num_alt = torch.zeros(batch_size, n_max, dtype=torch.long)
+    bias_rel_idx = torch.zeros(batch_size, n_max, dtype=torch.long)
+    bias_hop = torch.zeros(batch_size, n_max, dtype=torch.long)
+    adj_matrix = torch.zeros(batch_size, n_max, n_max, dtype=torch.bool)
+
+    unk_rel_id = relation_vocab.encode("<unk>")
+
+    for i, sample in enumerate(samples):
+        n = min(sample.graph.num_nodes, n_max)
+        la = sample.order_a_indices.shape[0]
+        lb = sample.order_b_indices.shape[0]
+
+        # Concepts and morphemes
+        if sample.cached_concept_ids is not None:
+            concept_ids[i, :n] = sample.cached_concept_ids[:n]
+        if sample.cached_sense_ids is not None:
+            concept_sense_ids[i, :n] = sample.cached_sense_ids[:n]
+        if sample.cached_ngram_lens is not None:
+            concept_ngram_lens[i, :n] = sample.cached_ngram_lens[:n]
+        if sample.cached_ngram_ids is not None:
+            ks = min(sample.cached_ngram_ids.shape[1], max_k)
+            if ks > 0:
+                concept_ngram_ids[i, :n, :ks] = sample.cached_ngram_ids[:n, :ks]
+
+        # Order A
+        if n < sample.graph.num_nodes:
+            order_a[i, :la] = sample.order_a_indices[:la].clamp(max=n - 1)
+        else:
+            order_a[i, :la] = sample.order_a_indices[:la]
+        if sample.order_a_pos is not None:
+            order_a_pos[i, :la] = sample.order_a_pos[:la]
+        else:
+            order_a_pos[i, :la] = torch.arange(la, dtype=torch.long)
+        if sample.order_a_depths is not None:
+            order_a_depths[i, :la] = sample.order_a_depths[:la]
+        if sample.cached_order_a_rel_ids is not None:
+            order_a_rel[i, :la] = sample.cached_order_a_rel_ids[:la]
+            if dropedge_rate > 0.0 and la > 1:
+                drop_mask = torch.rand(la) < dropedge_rate
+                drop_mask[0] = False
+                order_a_rel[i, :la][drop_mask] = unk_rel_id
+
+        # Order B
+        if n < sample.graph.num_nodes:
+            order_b[i, :lb] = sample.order_b_indices[:lb].clamp(max=n - 1)
+        else:
+            order_b[i, :lb] = sample.order_b_indices[:lb]
+        if sample.order_b_pos is not None:
+            order_b_pos[i, :lb] = sample.order_b_pos[:lb]
+        else:
+            order_b_pos[i, :lb] = torch.arange(lb, dtype=torch.long)
+        if sample.order_b_depths is not None:
+            order_b_depths[i, :lb] = sample.order_b_depths[:lb]
+        if sample.cached_order_b_rel_ids is not None:
+            order_b_rel[i, :lb] = sample.cached_order_b_rel_ids[:lb]
+            if dropedge_rate > 0.0 and lb > 1:
+                drop_mask = torch.rand(lb) < dropedge_rate
+                drop_mask[0] = False
+                order_b_rel[i, :lb][drop_mask] = unk_rel_id
+                order_b_rel[i, :lb][drop_mask] = unk_rel_id
+
+        # Masks
+        padding_mask[i, :n] = True
+        if sample.reentrant_mask is not None:
+            reentrant_mask[i, :n] = sample.reentrant_mask[:n]
+
+        # Reentrancy biases
+        if sample.cached_bias_num_alt is not None:
+            bias_num_alt[i, :n] = sample.cached_bias_num_alt[:n]
+            bias_rel_idx[i, :n] = sample.cached_bias_rel_idx[:n]
+            bias_hop[i, :n] = sample.cached_bias_hop[:n]
+            if dropedge_rate > 0.0 and sample.cached_has_alt_mask is not None:
+                drop_alt = (torch.rand(n) < dropedge_rate) & sample.cached_has_alt_mask[:n]
+                bias_num_alt[i, :n][drop_alt] = 0
+                bias_rel_idx[i, :n][drop_alt] = 0
+                bias_hop[i, :n][drop_alt] = 0
+
+        # Adjacency
+        if dropedge_rate > 0.0 and sample.cached_edge_pairs:
+            for u, v in sample.cached_edge_pairs:
+                if u < n and v < n:
+                    if random.random() >= dropedge_rate:
+                        adj_matrix[i, u, v] = True
+                        adj_matrix[i, v, u] = True
+        elif sample.cached_adj_matrix is not None:
+            adj_matrix[i, :n, :n] = sample.cached_adj_matrix[:n, :n]
+
+    result = {
+        "concept_ids": concept_ids,
+        "concept_sense_ids": concept_sense_ids,
+        "concept_ngram_ids": concept_ngram_ids,
+        "concept_ngram_lens": concept_ngram_lens,
+        "order_a_indices": order_a,
+        "order_b_indices": order_b,
+        "order_a_relation_ids": order_a_rel,
+        "order_b_relation_ids": order_b_rel,
+        "order_a_depths": order_a_depths,
+        "order_b_depths": order_b_depths,
+        "order_a_positions": order_a_pos,
+        "order_b_positions": order_b_pos,
+        "padding_mask": padding_mask,
+        "reentrant_mask": reentrant_mask,
+        "bias_num_alternates": bias_num_alt,
+        "bias_relation_indices": bias_rel_idx,
+        "bias_hop_counts": bias_hop,
+        "adjacency_matrix": adj_matrix,
+        "target_ids": concept_ids.clone(),
+    }
+
+    if all(s.label is not None for s in samples):
+        result["labels"] = torch.tensor([s.label for s in samples], dtype=torch.long)
+
+    return result
+
+
 def collate_amr_batch(
     samples: List[AMRSample],
     concept_vocab: ConceptVocab,
@@ -897,6 +1169,17 @@ def collate_amr_batch(
     dropedge_rate: float = 0.0,
 ) -> Dict[str, torch.Tensor]:
     """Collate AMRSamples into batched tensor dictionary with optional DropEdge augmentation."""
+    if not samples:
+        return {}
+
+    # Fast path: pre-computed in-memory tensors available
+    if samples[0].cached_concept_ids is not None:
+        return _collate_amr_batch_fast(
+            samples=samples,
+            relation_vocab=relation_vocab,
+            max_nodes=max_nodes,
+            dropedge_rate=dropedge_rate,
+        )
     batch_size = len(samples)
     n_max = min(max(s.graph.num_nodes for s in samples), max_nodes)
     l_a_max = max(s.order_a_indices.shape[0] for s in samples)

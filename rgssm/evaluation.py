@@ -244,6 +244,9 @@ def evaluate_model_on_dataset(
         device = next(model.parameters()).device
     model.eval()
 
+    if hasattr(dataset, "bind_vocab") and getattr(dataset, "concept_vocab", None) is None:
+        dataset.bind_vocab(concept_vocab, relation_vocab)
+
     def collate_fn(samples):
         return collate_amr_batch(samples, concept_vocab, relation_vocab)
 

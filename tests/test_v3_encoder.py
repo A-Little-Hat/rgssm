@@ -793,3 +793,140 @@ class TestCurriculumLearning:
         assert trainer._curriculum_active
         assert trainer._curriculum_dataset is not None
         assert trainer.global_step == 5
+
+
+class TestFastCollationEngine:
+    """Unit tests for Phase 6: Fast In-Memory Collation Engine."""
+
+    def test_bind_vocab_populates_all_cached_tensors(self):
+        graphs = load_sample_graphs()
+        c_vocab = ConceptVocab.from_graphs(graphs)
+        r_vocab = RelationVocab.from_graphs(graphs)
+        dataset = AMRDataset(graphs)
+
+        # Before binding, cached fields are None
+        for sample in dataset.samples:
+            assert sample.cached_concept_ids is None
+
+        # Bind vocab
+        dataset.bind_vocab(c_vocab, r_vocab)
+
+        for sample in dataset.samples:
+            n = sample.graph.num_nodes
+            la = sample.order_a_indices.shape[0]
+            lb = sample.order_b_indices.shape[0]
+
+            assert sample.cached_concept_ids is not None
+            assert sample.cached_concept_ids.shape == (n,)
+            assert sample.cached_sense_ids is not None
+            assert sample.cached_sense_ids.shape == (n,)
+            assert sample.cached_ngram_lens is not None
+            assert sample.cached_ngram_lens.shape == (n,)
+            assert sample.cached_ngram_ids is not None
+            assert sample.cached_ngram_ids.shape[0] == n
+
+            assert sample.cached_order_a_rel_ids is not None
+            assert sample.cached_order_a_rel_ids.shape == (la,)
+            assert sample.cached_order_b_rel_ids is not None
+            assert sample.cached_order_b_rel_ids.shape == (lb,)
+
+            assert sample.cached_bias_num_alt is not None
+            assert sample.cached_bias_num_alt.shape == (n,)
+            assert sample.cached_bias_rel_idx is not None
+            assert sample.cached_bias_rel_idx.shape == (n,)
+            assert sample.cached_bias_hop is not None
+            assert sample.cached_bias_hop.shape == (n,)
+
+            assert sample.cached_adj_matrix is not None
+            assert sample.cached_adj_matrix.shape == (n, n)
+            assert isinstance(sample.cached_edge_pairs, list)
+
+    def test_fast_collation_exact_bitwise_match(self):
+        graphs = load_sample_graphs()
+        for i, g in enumerate(graphs):
+            g.label = i % 2
+        c_vocab = ConceptVocab.from_graphs(graphs)
+        r_vocab = RelationVocab.from_graphs(graphs)
+
+        dataset_unbound = AMRDataset(graphs)
+        dataset_bound = AMRDataset(graphs)
+        dataset_bound.bind_vocab(c_vocab, r_vocab)
+
+        batch_unbound = collate_amr_batch(dataset_unbound.samples, c_vocab, r_vocab, dropedge_rate=0.0)
+        batch_bound = collate_amr_batch(dataset_bound.samples, c_vocab, r_vocab, dropedge_rate=0.0)
+
+        assert set(batch_unbound.keys()) == set(batch_bound.keys())
+        for k in batch_unbound:
+            t_u = batch_unbound[k]
+            t_b = batch_bound[k]
+            assert t_u.shape == t_b.shape, f"Key {k} shape mismatch: {t_u.shape} vs {t_b.shape}"
+            assert t_u.dtype == t_b.dtype, f"Key {k} dtype mismatch: {t_u.dtype} vs {t_b.dtype}"
+            assert torch.equal(t_u, t_b), f"Key {k} tensor content mismatch!"
+
+    def test_fast_collation_with_dropedge(self):
+        graphs = load_sample_graphs()
+        c_vocab = ConceptVocab.from_graphs(graphs)
+        r_vocab = RelationVocab.from_graphs(graphs)
+        dataset = AMRDataset(graphs)
+        dataset.bind_vocab(c_vocab, r_vocab)
+
+        # Collate with dropedge
+        batch = collate_amr_batch(dataset.samples, c_vocab, r_vocab, dropedge_rate=0.5)
+
+        # Root relation at position 0 must never be dropped (remains :root = index 2)
+        root_rel_idx = r_vocab.encode(":root")
+        assert (batch["order_a_relation_ids"][:, 0] == root_rel_idx).all()
+        assert (batch["order_b_relation_ids"][:, 0] == root_rel_idx).all()
+
+        # Adjacency matrix and other tensors must be valid boolean/integer tensors
+        assert batch["adjacency_matrix"].dtype == torch.bool
+        assert batch["order_a_indices"].shape == batch["order_a_relation_ids"].shape
+
+    def test_dataset_filter_preserves_bound_vocab(self):
+        graphs = load_sample_graphs()
+        c_vocab = ConceptVocab.from_graphs(graphs)
+        r_vocab = RelationVocab.from_graphs(graphs)
+        dataset = AMRDataset(graphs)
+        dataset.bind_vocab(c_vocab, r_vocab)
+
+        filtered = dataset.filter_by_node_count(min_nodes=3)
+        assert len(filtered) > 0
+        assert all(s.cached_concept_ids is not None for s in filtered.samples)
+
+        # Collation on filtered dataset hits fast path without issue
+        batch = collate_amr_batch(filtered.samples, c_vocab, r_vocab)
+        assert "concept_ids" in batch
+        assert batch["concept_ids"].shape[0] == len(filtered)
+
+    def test_inference_predictor_uses_fast_collation(self):
+        from rgssm.inference import RGSSMPredictor
+
+        graphs = load_sample_graphs()
+        c_vocab = ConceptVocab.from_graphs(graphs)
+        r_vocab = RelationVocab.from_graphs(graphs)
+
+        model = build_rgssm(
+            stage="C",
+            task="graph_classification",
+            vocab_size=len(c_vocab),
+            d_model=32,
+            n_layers=1,
+            num_relations=len(r_vocab),
+            num_classes=2,
+        )
+
+        predictor = RGSSMPredictor(
+            model=model,
+            concept_vocab=c_vocab,
+            relation_vocab=r_vocab,
+        )
+
+        pred_label, probs = predictor.predict(graphs[0])
+        assert isinstance(pred_label, int)
+        assert len(probs) == 2
+
+        batch_results = predictor.predict_batch(graphs[:3])
+        assert len(batch_results) == 3
+        for res in batch_results:
+            assert "label" in res
+            assert "probabilities" in res

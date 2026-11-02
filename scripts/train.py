@@ -139,6 +139,12 @@ def main() -> int:
     relation_vocab.save(str(vocab_dir / "relation_vocab.json"))
     log.info(f"Saved vocabularies to {vocab_dir}")
 
+    # Bind vocabularies to datasets for fast zero-overhead in-memory collation
+    train_dataset.bind_vocab(concept_vocab, relation_vocab)
+    if val_dataset is not None:
+        val_dataset.bind_vocab(concept_vocab, relation_vocab)
+    log.info("Pre-bound vocabularies to dataset samples for zero-overhead in-memory collation.")
+
     # Build model
     graph_readout = getattr(typed.task, "graph_readout", "mean")
     use_co_scanning = getattr(typed.model, "use_co_scanning", True)
