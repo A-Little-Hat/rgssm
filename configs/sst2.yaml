@@ -48,12 +48,12 @@ training:
   weight_decay: 0.10        # Increased to 0.10 for anti-overfitting
   scheduler: cosine
   warmup_steps: 300         # Linear warmup
-  max_steps: 20000          # ~9.5 epochs
+  max_steps: 10000           # Anneal cosine LR to 1e-6 at the 6k-6.5k sweet spot
   grad_clip: 1.0
   accumulation_steps: 1
-  eval_every: 200           # Evaluate every 200 steps to closely track peak performance
-  save_every: 2000
-  patience: 20              # Early stopping patience
+  eval_every: 250           # Evaluate every 250 steps to track validation accuracy
+  save_every: 1000          # Save periodic checkpoints at 1k, 2k, 3k, 4k, 5k, 6k
+  patience: 25              # Early stopping patience
   use_amp: true
   amp_dtype: fp16
   label_smoothing: 0.15     # Soft targets to prevent overconfidence
@@ -61,7 +61,7 @@ training:
   ema_decay: 0.995          # Balanced EMA decay rate
   use_rdrop: true           # R-Drop consistency regularization against memorization
   rdrop_alpha: 2.0          # Bidirectional KL penalty weight
-  dropedge: 0.10            # Stochastic edge/relation role dropout (p=0.10)
+  dropedge: 0.15            # Stochastic edge/relation role dropout (p=0.15)
   use_curriculum: true      # Two-phase discourse graph curriculum (Phase 5)
   curriculum_warmup_steps: 1000 # Train on all graphs for 1000 steps, then specialize
   curriculum_min_nodes: 3   # Focus updates on multi-node sentence discourse graphs

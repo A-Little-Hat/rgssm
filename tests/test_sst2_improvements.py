@@ -149,7 +149,7 @@ class TestSST2ConfigLoading:
         assert typed.training.label_smoothing in (0.1, 0.15)
         assert typed.training.use_ema is True
         assert typed.training.use_rdrop is True
-        assert typed.training.dropedge == 0.10
+        assert typed.training.dropedge in (0.10, 0.15)
         assert typed.model.use_relational_highway is True
         assert typed.model.use_edge_ssm is True
         assert typed.model.use_directional_gate is True
