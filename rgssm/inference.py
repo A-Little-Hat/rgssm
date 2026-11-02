@@ -121,7 +121,9 @@ class RGSSMPredictor:
             if n_layers != detected_layers:
                 n_layers = detected_layers
 
-        if any("task_head.readout" in k for k in state_dict.keys()):
+        if any("task_head.readout.w_matrix" in k for k in state_dict.keys()):
+            graph_readout = "root_anchored"
+        elif any("task_head.readout" in k for k in state_dict.keys()):
             graph_readout = "attention"
 
         use_relational_composer = any("backbone.composer." in k for k in state_dict.keys())

@@ -47,7 +47,7 @@ def parse_args():
     parser.add_argument("--num-classes", type=int, default=2, help="Number of classes for classification")
     parser.add_argument("--d-model", type=int, default=None, help="Model hidden dimension")
     parser.add_argument("--n-layers", type=int, default=None, help="Number of layers")
-    parser.add_argument("--graph-readout", type=str, default=None, choices=["mean", "attention"], help="Graph readout pooling")
+    parser.add_argument("--graph-readout", type=str, default=None, choices=["mean", "attention", "root_anchored", "hierarchical", "rhr"], help="Graph readout pooling")
     parser.add_argument("--config", type=str, default=None, help="Named configuration profile (e.g. sst2)")
     parser.add_argument("--ablation", action="store_true", help="Run full cross-model ablation comparison")
     parser.add_argument("--profile", action="store_true", help="Run GPU latency and peak memory scaling sweep")

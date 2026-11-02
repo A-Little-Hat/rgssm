@@ -523,6 +523,130 @@ class AttentionGraphClassificationHead(nn.Module):
         return self.classifier(graph_rep)
 
 
+class RootAnchoredAttentionReadout(nn.Module):
+    """Root-Anchored Hierarchical Attention Readout (RHR).
+
+    Replaces context-free uniform pooling with two root-conditioned queries:
+      1. Matrix Assertion Query (q_matrix): anchored at the AMR root predicate to retrieve
+         the primary proposition and its core arguments.
+      2. Scope & Modifier Query (q_scope): specialized for retrieving subordinate clauses,
+         polar modifiers, concessions, and intensifiers.
+
+    Synthesizes the matrix and scope representations via bilateral gating:
+      g = sigmoid(W_g [ h_root || r_matrix || r_scope ] + b_g)
+      z_fused = g * r_matrix + (1 - g) * r_scope
+      z_graph = LayerNorm(W_out [ h_root || z_fused ])
+    """
+
+    def __init__(
+        self,
+        d_model: int,
+        n_heads: int = 4,
+        dropout: float = 0.1,
+    ) -> None:
+        super().__init__()
+        self.d_model = d_model
+        self.n_heads = n_heads
+
+        # Projections to form matrix and scope queries from the contextualized root
+        self.w_matrix = nn.Linear(d_model, d_model)
+        self.w_scope = nn.Linear(d_model, d_model)
+        self.global_query = nn.Parameter(torch.randn(1, d_model) * 0.02)
+        self.norm_q_matrix = nn.LayerNorm(d_model)
+        self.norm_q_scope = nn.LayerNorm(d_model)
+
+        # Multi-head cross-attention over all graph nodes
+        self.attn = nn.MultiheadAttention(d_model, num_heads=n_heads, batch_first=True, dropout=dropout)
+
+        # Bilateral gating between matrix proposition and subordinate scope
+        self.gate_proj = nn.Linear(3 * d_model, d_model)
+        self.out_proj = nn.Linear(2 * d_model, d_model)
+        self.norm = nn.LayerNorm(d_model)
+        self.dropout = nn.Dropout(dropout)
+        self._init_weights()
+
+    def _init_weights(self) -> None:
+        nn.init.xavier_uniform_(self.w_matrix.weight, gain=0.1)
+        nn.init.zeros_(self.w_matrix.bias)
+        nn.init.xavier_uniform_(self.w_scope.weight, gain=0.1)
+        nn.init.zeros_(self.w_scope.bias)
+        nn.init.xavier_uniform_(self.gate_proj.weight, gain=0.1)
+        nn.init.constant_(self.gate_proj.bias, 0.5)
+        nn.init.xavier_uniform_(self.out_proj.weight, gain=1.0)
+        nn.init.zeros_(self.out_proj.bias)
+
+    def forward(
+        self,
+        node_reps: torch.Tensor,
+        padding_mask: Optional[torch.Tensor] = None,
+        root_indices: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        """
+        Args:
+            node_reps: Contextualized node representations from backbone, shape (B, N, D).
+            padding_mask: Bool tensor (B, N) indicating valid nodes (True = real, False = pad).
+            root_indices: Optional integer tensor (B,) specifying the root node index per graph.
+                          Defaults to index 0 (the canonical AMR root).
+
+        Returns:
+            graph_rep: Root-anchored graph representation, shape (B, D).
+        """
+        B, N, D = node_reps.shape
+
+        if root_indices is not None:
+            idx_exp = root_indices.view(B, 1, 1).expand(-1, 1, D)
+            h_root = torch.gather(node_reps, 1, idx_exp).squeeze(1)
+        else:
+            h_root = node_reps[:, 0, :]  # (B, D)
+
+        # Form matrix proposition and subordinate scope queries
+        q_matrix = self.norm_q_matrix(self.w_matrix(h_root) + self.global_query.expand(B, -1))
+        q_scope = self.norm_q_scope(self.w_scope(h_root))
+
+        # Joint cross-attention: queries shape (B, 2, D)
+        queries = torch.stack([q_matrix, q_scope], dim=1)
+
+        key_padding_mask = ~padding_mask if padding_mask is not None else None
+        attn_out, _ = self.attn(queries, node_reps, node_reps, key_padding_mask=key_padding_mask)
+
+        r_matrix = attn_out[:, 0, :]  # (B, D)
+        r_scope = attn_out[:, 1, :]   # (B, D)
+
+        # Dynamic bilateral gating between matrix assertion and subordinate scope
+        gate_input = torch.cat([h_root, r_matrix, r_scope], dim=-1)
+        gate = torch.sigmoid(self.gate_proj(gate_input))
+
+        fused = gate * r_matrix + (1.0 - gate) * r_scope
+        fused = self.dropout(fused)
+
+        # Synthesize with direct root assertion residual
+        graph_rep = self.norm(self.out_proj(torch.cat([h_root, fused], dim=-1)))
+        return graph_rep
+
+
+class RootAnchoredClassificationHead(nn.Module):
+    """Graph classification head with Root-Anchored Hierarchical Readout (RHR)."""
+
+    def __init__(self, d_model: int, num_classes: int, dropout: float = 0.1, n_heads: int = 4) -> None:
+        super().__init__()
+        self.readout = RootAnchoredAttentionReadout(d_model, n_heads=n_heads, dropout=dropout)
+        self.classifier = nn.Sequential(
+            nn.Linear(d_model, d_model),
+            nn.GELU(),
+            nn.Dropout(dropout),
+            nn.Linear(d_model, num_classes),
+        )
+
+    def forward(
+        self,
+        node_reps: torch.Tensor,
+        padding_mask: Optional[torch.Tensor] = None,
+        root_indices: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        graph_rep = self.readout(node_reps, padding_mask=padding_mask, root_indices=root_indices)
+        return self.classifier(graph_rep)
+
+
 class NodeClassificationHead(nn.Module):
     """Readout head for node-level classification."""
 
@@ -973,13 +1097,17 @@ class RGSSM(nn.Module):
 
     def forward(self, **kwargs: Any) -> torch.Tensor:
         padding_mask = kwargs.get("padding_mask")
+        root_indices = kwargs.get("root_indices")
         node_reps = self.backbone(**kwargs)
 
         if hasattr(self.task_head, "forward"):
             try:
-                return self.task_head(node_reps, padding_mask=padding_mask)
+                return self.task_head(node_reps, padding_mask=padding_mask, root_indices=root_indices)
             except TypeError:
-                return self.task_head(node_reps)
+                try:
+                    return self.task_head(node_reps, padding_mask=padding_mask)
+                except TypeError:
+                    return self.task_head(node_reps)
         return self.task_head(node_reps)
 
 
@@ -1009,7 +1137,8 @@ def build_rgssm(
 
     Args:
         graph_readout: 'mean' for standard mean pooling, 'attention' for learned
-                       attention readout (only affects graph_classification task).
+                       attention readout, 'root_anchored' (or 'hierarchical') for
+                       Root-Anchored Hierarchical Readout (only affects graph_classification task).
         use_relational_composer: Whether to compose relation, depth, and sequence position embeddings.
         use_morphemes: Whether to use subword morpheme tokenization for zero-OOV.
         use_co_scanning: Whether to use layer-by-layer cross-stream co-scanning.
@@ -1037,7 +1166,9 @@ def build_rgssm(
     if task == "denoising":
         head = DenoisingHead(d_model, vocab_size, dropout=dropout)
     elif task == "graph_classification":
-        if graph_readout == "attention":
+        if graph_readout in ("root_anchored", "hierarchical", "rhr"):
+            head = RootAnchoredClassificationHead(d_model, num_classes, dropout=dropout)
+        elif graph_readout == "attention":
             head = AttentionGraphClassificationHead(d_model, num_classes, dropout=dropout)
         else:
             head = GraphClassificationHead(d_model, num_classes, dropout=dropout)

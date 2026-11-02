@@ -9,6 +9,7 @@ Verifies:
   - Single train_step gradient update across composite input modules
 """
 
+import math
 import pytest
 import torch
 import torch.nn as nn
@@ -30,6 +31,8 @@ from rgssm.models import (
     NodeEmbedding,
     RelationalSequenceComposer,
     RGSSMBackbone,
+    RootAnchoredAttentionReadout,
+    RootAnchoredClassificationHead,
     build_rgssm,
 )
 from rgssm.training import train_step, build_optimizer, compute_rdrop_loss, RGSSMTrainer
@@ -930,3 +933,123 @@ class TestFastCollationEngine:
         for res in batch_results:
             assert "label" in res
             assert "probabilities" in res
+
+
+class TestRootAnchoredHierarchicalReadout:
+    """Unit tests for Phase 7: Root-Anchored Hierarchical Readout (RHR)."""
+
+    def test_root_anchored_readout_shape_and_no_nan(self):
+        B, N, D = 4, 12, 64
+        readout = RootAnchoredAttentionReadout(d_model=D, n_heads=4, dropout=0.0)
+        node_reps = torch.randn(B, N, D)
+        padding_mask = torch.ones(B, N, dtype=torch.bool)
+        padding_mask[:, 8:] = False  # last 4 nodes are padding
+
+        graph_rep = readout(node_reps, padding_mask=padding_mask)
+        assert graph_rep.shape == (B, D)
+        assert not torch.isnan(graph_rep).any()
+        assert not torch.isinf(graph_rep).any()
+
+    def test_root_anchored_readout_explicit_root_indices(self):
+        B, N, D = 3, 10, 32
+        readout = RootAnchoredAttentionReadout(d_model=D, n_heads=2, dropout=0.0)
+        node_reps = torch.randn(B, N, D)
+        root_indices = torch.tensor([0, 2, 4], dtype=torch.long)
+
+        out = readout(node_reps, root_indices=root_indices)
+        assert out.shape == (B, D)
+        assert not torch.isnan(out).any()
+
+    def test_root_anchored_classification_head_forward(self):
+        B, N, D, num_classes = 4, 8, 48, 2
+        head = RootAnchoredClassificationHead(d_model=D, num_classes=num_classes, n_heads=4)
+        node_reps = torch.randn(B, N, D)
+        padding_mask = torch.ones(B, N, dtype=torch.bool)
+
+        logits = head(node_reps, padding_mask=padding_mask)
+        assert logits.shape == (B, num_classes)
+        assert not torch.isnan(logits).any()
+
+    def test_root_anchored_gradient_flow(self):
+        B, N, D = 2, 6, 32
+        readout = RootAnchoredAttentionReadout(d_model=D, n_heads=2, dropout=0.0)
+        node_reps = torch.randn(B, N, D, requires_grad=True)
+
+        graph_rep = readout(node_reps)
+        loss = graph_rep.sum()
+        loss.backward()
+
+        assert node_reps.grad is not None
+        assert not torch.isnan(node_reps.grad).any()
+        assert readout.w_matrix.weight.grad is not None
+        assert readout.w_scope.weight.grad is not None
+        assert readout.global_query.grad is not None
+        assert readout.gate_proj.weight.grad is not None
+        assert readout.out_proj.weight.grad is not None
+
+    def test_build_rgssm_with_root_anchored_readout(self):
+        graphs = load_sample_graphs()
+        for i, g in enumerate(graphs):
+            g.label = i % 2
+        c_vocab = ConceptVocab.from_graphs(graphs)
+        r_vocab = RelationVocab.from_graphs(graphs)
+
+        model = build_rgssm(
+            stage="C",
+            task="graph_classification",
+            vocab_size=len(c_vocab),
+            d_model=32,
+            n_layers=1,
+            num_relations=len(r_vocab),
+            num_classes=2,
+            graph_readout="root_anchored",
+            use_co_scanning=True,
+        )
+
+        assert isinstance(model.task_head, RootAnchoredClassificationHead)
+
+        dataset = AMRDataset(graphs)
+        dataset.bind_vocab(c_vocab, r_vocab)
+        batch = collate_amr_batch(dataset.samples[:3], c_vocab, r_vocab)
+
+        logits = model(**batch)
+        assert logits.shape == (3, 2)
+        assert not torch.isnan(logits).any()
+
+    def test_root_anchored_train_step(self):
+        graphs = load_sample_graphs()
+        for i, g in enumerate(graphs):
+            g.label = i % 2
+        c_vocab = ConceptVocab.from_graphs(graphs)
+        r_vocab = RelationVocab.from_graphs(graphs)
+
+        model = build_rgssm(
+            stage="C",
+            task="graph_classification",
+            vocab_size=len(c_vocab),
+            d_model=32,
+            n_layers=1,
+            num_relations=len(r_vocab),
+            num_classes=2,
+            graph_readout="root_anchored",
+            use_co_scanning=True,
+        )
+
+        optimizer = build_optimizer(model, lr=1e-3)
+        dataset = AMRDataset(graphs)
+        dataset.bind_vocab(c_vocab, r_vocab)
+        batch = collate_amr_batch(dataset.samples, c_vocab, r_vocab)
+
+        metrics = train_step(
+            model=model,
+            batch=batch,
+            optimizer=optimizer,
+            use_rdrop=True,
+            rdrop_alpha=2.0,
+            label_smoothing=0.1,
+        )
+
+        assert "loss" in metrics
+        assert "accuracy" in metrics
+        assert metrics["loss"] > 0.0
+        assert not math.isnan(metrics["loss"])
