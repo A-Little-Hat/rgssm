@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import math
 import os
+import sys
 import time
 from collections import defaultdict
 from contextlib import nullcontext
@@ -628,6 +629,8 @@ class RGSSMTrainer:
 
                 last_log_time = now
                 last_log_step = self.global_step
+                sys.stdout.flush()
+                sys.stderr.flush()
 
             if self.tracker and self.global_step % self.log_every == 0:
                 current_lr = self.scheduler.get_last_lr()[0]

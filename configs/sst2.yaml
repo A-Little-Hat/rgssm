@@ -76,7 +76,7 @@ task:
 logging:
   backend: tensorboard
   log_dir: ./logs
-  log_every: 50             # Live status printed to console every 50 steps
+  log_every: 10             # Live status printed to console every 10 steps
 
 # ---------- Paths ----------
 paths:

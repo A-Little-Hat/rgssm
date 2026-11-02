@@ -19,6 +19,10 @@ Set data.amr_dir=/path/to/amr3.0 for full corpus training.
 from __future__ import annotations
 
 import sys
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(line_buffering=True)
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(line_buffering=True)
 from pathlib import Path
 import torch
 
