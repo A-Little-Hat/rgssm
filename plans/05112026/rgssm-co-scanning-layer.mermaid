@@ -1,0 +1,55 @@
+flowchart LR
+    %% =========================================================================
+    %% Layer-by-Layer Cross-Stream Mamba Co-Scanning (CrossStreamGate)
+    %% =========================================================================
+
+    subgraph LayerIn ["Mamba Layer l Execution"]
+        SeqA_In["Sequence A at Layer l<br/>seq_a^(l) in R^(B x L_A x D)"] --> MambaA_Layer["Mamba A Layer l<br/>(Forward + Backward)"]
+        SeqB_In["Sequence B at Layer l<br/>seq_b^(l) in R^(B x L_B x D)"] --> MambaB_Layer["Mamba B Layer l<br/>(With Reentrancy Bias)"]
+        MambaA_Layer --> SeqA_Out["Updated Sequence A<br/>h_a^(l) in R^(B x L_A x D)"]
+        MambaB_Layer --> SeqB_Out["Updated Sequence B<br/>h_b^(l) in R^(B x L_B x D)"]
+    end
+
+    subgraph NodeScatter ["Node Space Canonicalization"]
+        SeqA_Out --> ScatterA["_scatter_sequence(h_a, order_a_indices)<br/>Averages Multiple Traversal Visits"]
+        SeqB_Out --> ScatterB["_scatter_sequence(h_b, order_b_indices)<br/>Averages Multiple Traversal Visits"]
+        ScatterA --> NodeA["Canonical Node Vector A<br/>node_h_a in R^(B x N x D)"]
+        ScatterB --> NodeB["Canonical Node Vector B<br/>node_h_b in R^(B x N x D)"]
+    end
+
+    subgraph CrossStreamFusion ["CrossStreamGate: Bilateral Gated Interaction"]
+        NodeA --> GateA_Concat["Concat [node_h_a ∥ node_h_b]"]
+        NodeB --> GateA_Concat
+        GateA_Concat --> GateA_Sig["gate_a = σ(W_gate_a [h_a ∥ h_b] + b_gate_a)"]
+        NodeB --> ProjB_to_A["W_proj_b (Linear D -> D)"]
+        GateA_Sig --> ModulateA["gate_a ⊙ (W_proj_b node_h_b)"]
+        ProjB_to_A --> ModulateA
+        NodeA --> ResA["node_h_a + ModulateA"]
+        ModulateA --> ResA
+        ResA --> UpdatedNodeA["tilde_node_a in R^(B x N x D)<br/>(Stream A enriched with Stream B context)"]
+
+        NodeB --> GateB_Concat["Concat [node_h_b ∥ node_h_a]"]
+        NodeA --> GateB_Concat
+        GateB_Concat --> GateB_Sig["gate_b = σ(W_gate_b [h_b ∥ h_a] + b_gate_b)"]
+        NodeA --> ProjA_to_B["W_proj_a (Linear D -> D)"]
+        GateB_Sig --> ModulateB["gate_b ⊙ (W_proj_a node_h_a)"]
+        ProjA_to_B --> ModulateB
+        NodeB --> ResB["node_h_b + ModulateB"]
+        ModulateB --> ResB
+        ResB --> UpdatedNodeB["tilde_node_b in R^(B x N x D)<br/>(Stream B enriched with Stream A context)"]
+    end
+
+    subgraph SequenceGather ["Sequence Space Regathering"]
+        UpdatedNodeA --> GatherA["_gather_sequence(tilde_node_a, order_a_indices)"]
+        UpdatedNodeB --> GatherB["_gather_sequence(tilde_node_b, order_b_indices)"]
+        
+        HighwayA["Relational Highway A<br/>W_hwy,l e_rel(r_t)"] -.-> AddHwyA["seq_a + RelHighway"]
+        HighwayB["Relational Highway B<br/>W_hwy,l e_rel(r_t)"] -.-> AddHwyB["seq_b + RelHighway"]
+        
+        GatherA --> AddHwyA
+        GatherB --> AddHwyB
+        
+        AddHwyA --> NextLayerA["To Mamba Layer l+1 (Stream A)"]
+        AddHwyB --> NextLayerB["To Mamba Layer l+1 (Stream B)"]
+    end
+

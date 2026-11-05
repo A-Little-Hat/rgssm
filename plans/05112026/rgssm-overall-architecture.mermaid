@@ -1,0 +1,71 @@
+flowchart TD
+    %% =========================================================================
+    %% RGSSM Overall Architecture: Pure Graph Selective State-Space Model
+    %% =========================================================================
+
+    subgraph InputGraph ["1. AMR Graph Representation & Preprocessing"]
+        RawPenman["Raw AMR PENMAN Graph<br/>(c / contain-01 :polarity - :ARG1 (w / wit))"] --> AMRGraphBuild["AMRGraph Construction<br/>(Preserves Attributes as Nodes: concept='-', role=':polarity')"]
+        AMRGraphBuild --> DualTrav["Dual Traversal Generation"]
+        DualTrav --> OrderA["Order A: Top-Down Syntactic DFS<br/>Sequence of Concepts, Roles, Depths, Positions"]
+        DualTrav --> OrderB["Order B: Bottom-Up Post-Order DFS<br/>Sequence of Concepts, Roles, Depths, Positions"]
+        AMRGraphBuild --> ReentDetect["Reentrancy Analyzer<br/>Extracts Multi-Parent Alternate Paths, Roles & Hops"]
+    end
+
+    subgraph EmbeddingLayer ["2. Composite Embedding & Zero-OOV Tokenization"]
+        OrderA --> CompComposerA["RelationalSequenceComposer (Stream A)<br/>u_A,t = W_in [e_concept + e_rel + e_depth] + P_t"]
+        OrderB --> CompComposerB["RelationalSequenceComposer (Stream B)<br/>u_B,t = W_in [e_concept + e_rel + e_depth] + P_t"]
+        
+        MorphemeSub["MorphemeNodeEmbedding (0% OOV)<br/>Concept = Lemma + Sense [0..127] + Char 3..6-gram CRC32 Multi-Hash"]
+        MorphemeSub --> CompComposerA
+        MorphemeSub --> CompComposerB
+        
+        EdgeRelEmbed["Relation Embeddings e_rel(r_t)<br/>(Edge-SSM & Highway Signals)"]
+        EdgeRelEmbed --> CompComposerA
+        EdgeRelEmbed --> CompComposerB
+    end
+
+    subgraph DeepSSMBackbone ["3. Cross-Stream Co-Scanning Mamba Backbone (Layers 1..L)"]
+        CompComposerA --> Layer1A["Stream A: Bidirectional Mamba Layer l"]
+        CompComposerB --> Layer1B["Stream B: Bidirectional Mamba Layer l"]
+        
+        ReentDetect --> ReentBiasMod["ReentrancyBiasModule<br/>Computes Sparse Step Modulation Δ_reent"]
+        ReentBiasMod --> Layer1B
+
+        EdgeRelEmbed -.->|"Relational Highway (Layers 1..L-1)"| Layer1A
+        EdgeRelEmbed -.->|"Relational Highway (Layers 1..L-1)"| Layer1B
+        EdgeRelEmbed -.->|"Edge-SSM Δ_t Modulation"| Layer1A
+        EdgeRelEmbed -.->|"Edge-SSM Δ_t Modulation"| Layer1B
+
+        Layer1A --> ScatterNode["Node-Space Scatter & Mean Reduction<br/>h_A(v) and h_B(v)"]
+        Layer1B --> ScatterNode
+
+        ScatterNode --> CrossGate["CrossStreamGate (Layer l)<br/>Bilateral Cross-Attention Fusion<br/>h~_A = h_A + σ(W_A [h_A ∥ h_B]) ⊙ W_proj h_B<br/>h~_B = h_B + σ(W_B [h_B ∥ h_A]) ⊙ W_proj h_A"]
+        
+        CrossGate --> RegatherNode["Sequence-Space Regather<br/>Gather to Order A & Order B for Layer l+1"]
+        RegatherNode --> LayerNext["Next Mamba Layer l+1 ... Layer L"]
+    end
+
+    subgraph PostScanModules ["4. Polarity Reflection & Cross-Traversal Pooling"]
+        LayerNext --> FinalNorm["Layer Normalization"]
+        FinalNorm --> FinalScatter["Final Scatter to Canonical Node Space<br/>H_A, H_B in R^(B x N x D)"]
+        FinalScatter --> BilateralPool["Cross-Traversal Pooling<br/>H = 0.5 * (H_A + H_B)"]
+        
+        BilateralPool --> HouseholderReflect["Householder Polarity Reflection<br/>Orthogonal Involution: H_pol = I - 2 u u^T<br/>h_v ← (1 - mask) h_v + mask · (h_v + γ(H_pol h_v - h_v))<br/>Satisfies H_pol^2 = I (Double Negation Identity)"]
+    end
+
+    subgraph ReadoutHead ["5. Root-Anchored Hierarchical Readout (RHR) & Task Head"]
+        HouseholderReflect --> RootExtract["Root Predicate Extraction<br/>h_root = H[:, 0, :] (Matrix Predicate)"]
+        RootExtract --> DualQueries["Dual Query Generation<br/>q_matrix = LayerNorm(W_mat h_root + q_global)<br/>q_scope  = LayerNorm(W_scope h_root)"]
+        
+        DualQueries --> CrossAttention["Single-Pass Batched Cross-Attention<br/>Multihead Attention over All Node Contexts H"]
+        CrossAttention --> ScopeGate["Learned Discourse Gating<br/>g = σ(W_g [h_root ∥ r_matrix ∥ r_scope] + b_g)<br/>h_graph = LayerNorm(h_root + W_out (g ⊙ r_matrix + (1-g) ⊙ r_scope))"]
+        
+        ScopeGate --> MLPClassifier["MLP Classification Head<br/>Dropout(p=0.3) -> Linear(D -> 2)"]
+        MLPClassifier --> SentimentLogits["Output Logits<br/>Binary Sentiment Classification (Positive / Negative)"]
+    end
+
+    subgraph RegularizationEngine ["6. Anti-Overfitting & Regularization Suite"]
+        MLPClassifier -.-> RDropLoss["R-Drop Consistency Regularization<br/>Dual Forward Passes under Dropout<br/>L_rdrop = L_CE + (α/2) * (D_KL(P1||P2) + D_KL(P2||P1))"]
+        AMRGraphBuild -.-> DropEdgeAug["DropEdge & Relational Role Dropout<br/>p_drop = 0.15 (Edge/Role Stochastic Masking)"]
+    end
+

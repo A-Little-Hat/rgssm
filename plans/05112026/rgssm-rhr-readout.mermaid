@@ -1,0 +1,63 @@
+flowchart TD
+    %% =========================================================================
+    %% Root-Anchored Hierarchical Readout (RHR)
+    %% =========================================================================
+
+    subgraph NodeContexts ["Contextualized Graph Nodes"]
+        H["All Graph Node Vectors H in R^(B x N x D)<br/>[v_0, v_1, ..., v_(N-1)]"]
+        PadMask["padding_mask in R^(B x N)"]
+    end
+
+    subgraph RootAnchoring ["Root Predicate Anchor"]
+        H --> SplitRoot["Slice Index 0 (AMR Top-Level Matrix Predicate)<br/>h_root = H[:, 0, :] in R^(B x D)"]
+        GlobalQuery["Learnable Global Prior Vector<br/>q_global in R^D"]
+    end
+
+    subgraph DualQueryGen ["Dual Query Generation"]
+        SplitRoot --> MatrixLin["Linear Projection W_matrix + Bias"]
+        GlobalQuery --> AddGlobal["W_matrix h_root + q_global"]
+        MatrixLin --> AddGlobal
+        AddGlobal --> NormMatrix["LayerNorm -> q_matrix in R^(B x D)<br/>(Attends to Matrix Predicate Core Role Context)"]
+
+        SplitRoot --> ScopeLin["Linear Projection W_scope"]
+        ScopeLin --> NormScope["LayerNorm -> q_scope in R^(B x D)<br/>(Attends to Subordinate Governed Clauses & Scope)"]
+    end
+
+    subgraph BatchedCrossAttention ["Single-Pass Batched Multihead Cross-Attention"]
+        NormMatrix --> StackQ["Batch Stack Dual Queries<br/>Q_stacked in R^(2B x 1 x D)"]
+        NormScope --> StackQ
+        
+        H --> ExpandK["Expand Key/Value Tensors<br/>K_stacked, V_stacked in R^(2B x N x D)"]
+        PadMask --> ExpandMask["Expand Key Padding Mask (2B x N)"]
+        
+        StackQ --> MHA["MultiheadAttention(d_model=D, n_heads=4)"]
+        ExpandK --> MHA
+        ExpandMask --> MHA
+        
+        MHA --> Unstack["Split Attended Readouts<br/>r_matrix in R^(B x D)<br/>r_scope in R^(B x D)"]
+    end
+
+    subgraph DiscourseScopeGate ["Learned Bilateral Discourse Gating"]
+        SplitRoot --> ConcatGate["Concatenate Triplet:<br/>[h_root ∥ r_matrix ∥ r_scope] in R^(B x 3D)"]
+        Unstack --> ConcatGate
+        
+        ConcatGate --> GateProj["Linear W_gate (3D -> D) + Bias"]
+        GateProj --> SigmoidG["g_discourse = sigmoid(W_gate [...] + b_gate) in (0, 1)^D"]
+        
+        SigmoidG --> BilateralBlend["g ⊙ r_matrix + (1 - g) ⊙ r_scope"]
+        Unstack --> BilateralBlend
+        
+        BilateralBlend --> OutLinear["Linear Projection W_out (D -> D)"]
+    end
+
+    subgraph GraphRepresentation ["Final Graph Synthesis & Output"]
+        OutLinear --> ResidualRoot["Residual Anchoring:<br/>h_root + W_out (blended_readout)"]
+        SplitRoot --> ResidualRoot
+        ResidualRoot --> LayerNormGraph["LayerNorm(h_root + attended_discourse)"]
+        LayerNormGraph --> FinalGraphRep["h_graph in R^(B x D)"]
+        
+        FinalGraphRep --> DropHead["Dropout(p=0.3)"]
+        DropHead --> LinearHead["Classification Projection: Linear(D -> 2)"]
+        LinearHead --> Logits["Class Logits: [logit_neg, logit_pos]"]
+    end
+
