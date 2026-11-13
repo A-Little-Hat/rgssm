@@ -38,3 +38,11 @@ data/*.txt
 data/*/*.txt
 *.amr
 *.penman
+data/raw_glue/
+data/cola/
+data/mrpc/
+data/rte/
+data/wnli/
+data/stsb/
+data_pipeline/models/
+glue_submissions/*.zip
