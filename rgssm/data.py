@@ -587,7 +587,16 @@ def load_amr_corpus(filepath: str, include_attributes: bool = True) -> List[AMRG
                     for idx, pg in enumerate(penman_graphs):
                         sentence = next((val for key, val in pg.metadata.items() if key == "snt"), None)
                         label_str = pg.metadata.get("label")
-                        label = int(label_str) if label_str is not None else None
+                        if label_str is not None:
+                            try:
+                                label = int(label_str)
+                            except ValueError:
+                                try:
+                                    label = float(label_str)
+                                except ValueError:
+                                    label = None
+                        else:
+                            label = None
                         try:
                             g = AMRGraph.from_penman_graph(pg, sentence=sentence, include_attributes=include_attributes)
                             g.label = label
@@ -1325,9 +1334,11 @@ def collate_amr_batch(
         "target_ids": concept_ids.clone(),
     }
 
-    # Add labels for classification tasks (when all samples have labels)
+    # Add labels for classification/regression tasks (when all samples have labels)
     if all(s.label is not None for s in samples):
-        result["labels"] = torch.tensor([s.label for s in samples], dtype=torch.long)
+        is_float = any(isinstance(s.label, float) for s in samples)
+        lbl_dtype = torch.float32 if is_float else torch.long
+        result["labels"] = torch.tensor([s.label for s in samples], dtype=lbl_dtype)
 
     return result
 

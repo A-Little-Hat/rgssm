@@ -188,14 +188,35 @@ def main() -> int:
                 s2_file = amr_p
 
             pair_dataset = AMRPairDataset.from_paired_files(s1_file, s2_file)
+            task_type = "pair_regression" if ("stsb" in str(amr_path).lower() or "regression" in args.task) else "pair_classification"
             predictor = RGSSMPredictor.from_checkpoint(
                 checkpoint_path=str(ckpt_path),
                 concept_vocab_path=str(c_vocab_file),
                 relation_vocab_path=str(r_vocab_file),
-                task="pair_classification",
+                task=task_type,
                 device=device,
             )
             results = predictor.predict_pair_batch(pair_dataset, batch_size=32)
+
+            if task_type == "pair_regression":
+                preds = [float(r.get("score", r["label"])) for r in results]
+                labels = [float(p.label) for p in pair_dataset.pairs]
+                import numpy as np
+                from scipy.stats import pearsonr, spearmanr
+                pr = float(pearsonr(preds, labels)[0]) if len(preds) > 2 and np.std(preds) > 1e-8 else 0.0
+                sr = float(spearmanr(preds, labels)[0]) if len(preds) > 2 and np.std(preds) > 1e-8 else 0.0
+
+                print("\n" + "=" * 50)
+                print(f"CHECKPOINT EVALUATION RESULTS ({args.checkpoint})")
+                print("=" * 50)
+                print(f"  Task:       pair_regression")
+                print(f"  Samples:    {len(pair_dataset)}")
+                print(f"  Pearson:    {pr:.4f}")
+                print(f"  Spearman:   {sr:.4f}")
+                print(f"  Average:    {(pr + sr) / 2.0:.4f}")
+                print("=" * 50 + "\n")
+                return 0
+
             preds = [r["label"] for r in results]
             labels = [p.label for p in pair_dataset.pairs]
             from rgssm.evaluation import compute_f1_accuracy, compute_mcc

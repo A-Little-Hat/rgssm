@@ -280,9 +280,12 @@ def train_step(
         else:
             logits = model(**batch_dev)
             if "labels" in batch_dev:
-                # Graph classification mode
+                # Graph classification or regression mode
                 labels = batch_dev["labels"]
-                loss = F.cross_entropy(logits, labels, label_smoothing=label_smoothing)
+                if labels.is_floating_point():
+                    loss = F.mse_loss(logits.view(-1), labels.float().view(-1))
+                else:
+                    loss = F.cross_entropy(logits, labels, label_smoothing=label_smoothing)
             else:
                 # Denoising mode
                 targets = batch_dev["target_ids"]
@@ -293,10 +296,15 @@ def train_step(
 
     with torch.no_grad():
         if "labels" in batch_dev:
-            preds = logits.argmax(dim=-1)
-            correct = (preds == batch_dev["labels"]).float().sum()
-            total = float(len(batch_dev["labels"]))
-            acc = (correct / max(total, 1.0)).item()
+            labels = batch_dev["labels"]
+            if labels.is_floating_point():
+                err = torch.abs(logits.view(-1) - labels.float().view(-1)).mean()
+                acc = (1.0 - (err / 5.0).clamp(0, 1)).item()
+            else:
+                preds = logits.argmax(dim=-1)
+                correct = (preds == labels).float().sum()
+                total = float(len(labels))
+                acc = (correct / max(total, 1.0)).item()
         else:
             preds = logits.argmax(dim=-1)
             correct = (preds[mask] == targets[mask]).float().sum()
@@ -350,7 +358,10 @@ def eval_step(
 
         if "labels" in batch_dev:
             labels = batch_dev["labels"]
-            loss = F.cross_entropy(logits, labels)
+            if labels.is_floating_point():
+                loss = F.mse_loss(logits.view(-1), labels.float().view(-1))
+            else:
+                loss = F.cross_entropy(logits, labels)
         else:
             targets = batch_dev["target_ids"]
             mask = batch_dev.get("corruption_mask")
@@ -359,21 +370,26 @@ def eval_step(
             loss = F.cross_entropy(logits[mask], targets[mask])
 
     if "labels" in batch_dev:
-        preds = logits.argmax(dim=-1)
-        correct = (preds == batch_dev["labels"]).float().sum()
-        total = float(len(batch_dev["labels"]))
-        acc = (correct / max(total, 1.0)).item()
+        labels = batch_dev["labels"]
+        if labels.is_floating_point():
+            preds = logits.view(-1)
+            err = torch.abs(preds - labels.float()).mean()
+            acc = (1.0 - (err / 5.0).clamp(0, 1)).item()
+            res = {"loss": loss.item(), "accuracy": acc, "preds": preds.detach().cpu().tolist(), "labels": labels.detach().cpu().tolist()}
+            return res
+        else:
+            preds = logits.argmax(dim=-1)
+            correct = (preds == labels).float().sum()
+            total = float(len(labels))
+            acc = (correct / max(total, 1.0)).item()
+            res = {"loss": loss.item(), "accuracy": acc, "preds": preds.detach().cpu().tolist(), "labels": labels.detach().cpu().tolist()}
+            return res
     else:
         preds = logits.argmax(dim=-1)
         correct = (preds[mask] == targets[mask]).float().sum()
         total = mask.sum().float()
         acc = (correct / total.clamp(min=1.0)).item()
-
-    res: Dict[str, Any] = {"loss": loss.item(), "accuracy": acc}
-    if "labels" in batch_dev:
-        res["preds"] = preds.detach().cpu().tolist()
-        res["labels"] = batch_dev["labels"].detach().cpu().tolist()
-    return res
+        return {"loss": loss.item(), "accuracy": acc}
 
 
 # ---------------------------------------------------------------------------
@@ -687,6 +703,13 @@ class RGSSMTrainer:
                         f"  -> Validation Results | Val F1: {val_f1 * 100:>5.2f}% (Best: {max(self.best_val_score, val_f1) * 100:>5.2f}%) | "
                         f"Val Acc: {val_acc * 100:>5.2f}% | Val Loss: {val_loss:.4f}"
                     )
+                elif self.primary_metric in ("pearson", "spearman", "pearson_spearman"):
+                    val_pearson = val_metrics.get("pearson", 0.0)
+                    val_spearman = val_metrics.get("spearman", 0.0)
+                    log.info(
+                        f"  -> Validation Results | Val Pearson: {val_pearson:.4f} (Best: {max(self.best_val_score, val_pearson):.4f}) | "
+                        f"Val Spearman: {val_spearman:.4f} | Val Loss: {val_loss:.4f}"
+                    )
                 elif "classification" in self.task:
                     log.info(
                         f"  -> Validation Results | Val Loss: {val_loss:.4f} | "
@@ -704,6 +727,9 @@ class RGSSMTrainer:
                         log_dict["val/mcc"] = val_metrics["mcc"]
                     if "f1" in val_metrics:
                         log_dict["val/f1"] = val_metrics["f1"]
+                    if "pearson" in val_metrics:
+                        log_dict["val/pearson"] = val_metrics["pearson"]
+                        log_dict["val/spearman"] = val_metrics["spearman"]
                     self.tracker.log(log_dict, step=self.global_step)
 
                 # Checkpoint selection logic
@@ -726,6 +752,15 @@ class RGSSMTrainer:
                     elif val_f1 == self.best_val_score and val_loss < self.best_val_loss:
                         self.best_val_loss = val_loss
                         is_best = True
+                elif self.primary_metric in ("pearson", "spearman", "pearson_spearman"):
+                    score = val_metrics.get(self.primary_metric, val_metrics.get("pearson", 0.0))
+                    if score > self.best_val_score:
+                        self.best_val_score = score
+                        self.best_val_loss = val_loss
+                        is_best = True
+                    elif score == self.best_val_score and val_loss < self.best_val_loss:
+                        self.best_val_loss = val_loss
+                        is_best = True
                 elif "classification" in self.task:
                     if val_acc > self.best_val_acc:
                         self.best_val_acc = val_acc
@@ -746,6 +781,8 @@ class RGSSMTrainer:
                         log.info(f"  [*] Saved new best checkpoint 'best.pt' (Val MCC: {val_mcc:.4f}, Val Acc: {val_acc * 100:.2f}%)")
                     elif self.primary_metric in ("f1", "accuracy_f1"):
                         log.info(f"  [*] Saved new best checkpoint 'best.pt' (Val F1: {val_f1 * 100:.2f}%, Val Acc: {val_acc * 100:.2f}%)")
+                    elif self.primary_metric in ("pearson", "spearman", "pearson_spearman"):
+                        log.info(f"  [*] Saved new best checkpoint 'best.pt' (Val Pearson: {val_metrics.get('pearson', 0.0):.4f}, Loss: {val_loss:.4f})")
                     else:
                         log.info(f"  [*] Saved new best checkpoint 'best.pt' (Val Acc: {val_acc * 100:.2f}%)")
                 else:
@@ -814,9 +851,24 @@ class RGSSMTrainer:
         results = tracker.compute()
         if all_preds and all_labels:
             from rgssm.evaluation import compute_mcc, compute_f1_accuracy
-            results["mcc"] = compute_mcc(all_preds, all_labels)
-            f1_dict = compute_f1_accuracy(all_preds, all_labels)
-            results["f1"] = f1_dict.get("f1", 0.0)
+            if isinstance(all_labels[0], float) or "regression" in self.task:
+                import numpy as np
+                from scipy.stats import pearsonr, spearmanr
+                p_arr = np.array(all_preds, dtype=np.float64)
+                y_arr = np.array(all_labels, dtype=np.float64)
+                if len(p_arr) > 2 and np.std(p_arr) > 1e-8 and np.std(y_arr) > 1e-8:
+                    pr = float(pearsonr(p_arr, y_arr)[0])
+                    sr = float(spearmanr(p_arr, y_arr)[0])
+                else:
+                    pr = 0.0
+                    sr = 0.0
+                results["pearson"] = pr
+                results["spearman"] = sr
+                results["pearson_spearman"] = (pr + sr) / 2.0
+            else:
+                results["mcc"] = compute_mcc(all_preds, all_labels)
+                f1_dict = compute_f1_accuracy(all_preds, all_labels)
+                results["f1"] = f1_dict.get("f1", 0.0)
         return results
 
     def save_checkpoint(self, filename: str) -> Path:
