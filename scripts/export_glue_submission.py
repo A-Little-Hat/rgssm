@@ -43,7 +43,7 @@ TASK_FILENAMES = {
     "stsb": "STS-B.tsv",
 }
 
-RTE_LABEL_MAP = {1: "entailment", 0: "not_entailment"}
+RTE_LABEL_MAP = {0: "entailment", 1: "not_entailment"}
 
 
 def export_task_submission(
