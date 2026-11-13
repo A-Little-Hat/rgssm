@@ -154,6 +154,12 @@ class RGSSMPredictor:
         if "use_polarity_reflection" in kwargs:
             use_polarity_reflection = kwargs.pop("use_polarity_reflection")
 
+        # Auto-detect pair tasks
+        if "task_head.regressor.0.weight" in state_dict:
+            task = "pair_regression"
+        elif "task_head.classifier.0.weight" in state_dict and state_dict["task_head.classifier.0.weight"].shape[1] == 4 * d_model:
+            task = "pair_classification"
+
         # Build model with the matching architecture
         model = build_rgssm(
             stage=stage,
@@ -278,6 +284,51 @@ class RGSSMPredictor:
                     "probabilities": prob_list,
                     "confidence": prob_list[label],
                 })
+
+        return results
+
+    @torch.no_grad()
+    def predict_pair_batch(
+        self,
+        pair_dataset: Any,
+        batch_size: int = 32,
+    ) -> List[Dict[str, Any]]:
+        """Predict class labels or regression scores for sentence-pair datasets."""
+        from rgssm.pair_data import collate_amr_pair_batch
+        from rgssm.training import _send_to_device
+
+        results: List[Dict[str, Any]] = []
+        is_regression = hasattr(self.model.task_head, "regressor")
+
+        for start in range(0, len(pair_dataset), batch_size):
+            chunk = [pair_dataset[i] for i in range(start, min(start + batch_size, len(pair_dataset)))]
+            batch = collate_amr_pair_batch(
+                chunk,
+                self.concept_vocab,
+                self.relation_vocab,
+                is_regression=is_regression,
+            )
+            batch_dev = _send_to_device(batch, self.device)
+            out = self.model(**batch_dev)
+
+            if is_regression:
+                scores = out.cpu().tolist() if isinstance(out, torch.Tensor) else out
+                if isinstance(scores, float):
+                    scores = [scores]
+                for s in scores:
+                    results.append({"score": float(s), "label": float(s)})
+            else:
+                probs = F.softmax(out, dim=-1)
+                preds = out.argmax(dim=-1).cpu().tolist()
+                for i in range(len(chunk)):
+                    lbl = preds[i]
+                    prob_list = probs[i].cpu().tolist()
+                    results.append({
+                        "label": lbl,
+                        "label_name": self.label_names.get(lbl) if self.label_names else None,
+                        "probabilities": prob_list,
+                        "confidence": prob_list[lbl],
+                    })
 
         return results
 

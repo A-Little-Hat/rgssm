@@ -740,6 +740,109 @@ class RootAnchoredClassificationHead(nn.Module):
         return self.classifier(graph_rep)
 
 
+class SiamesePairClassificationHead(nn.Module):
+    """Siamese Graph Pair Classification Head with cross-graph interaction.
+
+    Constructs interaction representation:
+        u = [h1 || h2 || |h1 - h2| || h1 * h2] in R^(4 * d_model)
+    followed by an MLP classifier.
+    """
+
+    def __init__(
+        self,
+        d_model: int,
+        num_classes: int = 2,
+        dropout: float = 0.1,
+        graph_readout: str = "root_anchored",
+        n_heads: int = 4,
+    ) -> None:
+        super().__init__()
+        if graph_readout in ("root_anchored", "hierarchical", "rhr"):
+            self.readout = RootAnchoredAttentionReadout(d_model, n_heads=n_heads, dropout=dropout)
+        elif graph_readout == "attention":
+            self.readout = AttentionGraphReadout(d_model, dropout=dropout)
+        else:
+            self.readout = None
+
+        self.classifier = nn.Sequential(
+            nn.Linear(4 * d_model, d_model),
+            nn.GELU(),
+            nn.Dropout(dropout),
+            nn.Linear(d_model, num_classes),
+        )
+
+    def _pool(self, node_reps: torch.Tensor, padding_mask: Optional[torch.Tensor] = None, root_indices: Optional[torch.Tensor] = None) -> torch.Tensor:
+        if self.readout is not None:
+            return self.readout(node_reps, padding_mask=padding_mask, root_indices=root_indices)
+        if padding_mask is not None:
+            mask = padding_mask.unsqueeze(-1).float()
+            return (node_reps * mask).sum(dim=1) / mask.sum(dim=1).clamp(min=1.0)
+        return node_reps.mean(dim=1)
+
+    def forward(
+        self,
+        node_reps_1: torch.Tensor,
+        node_reps_2: torch.Tensor,
+        padding_mask_1: Optional[torch.Tensor] = None,
+        padding_mask_2: Optional[torch.Tensor] = None,
+        root_indices_1: Optional[torch.Tensor] = None,
+        root_indices_2: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        h1 = self._pool(node_reps_1, padding_mask=padding_mask_1, root_indices=root_indices_1)
+        h2 = self._pool(node_reps_2, padding_mask=padding_mask_2, root_indices=root_indices_2)
+        u = torch.cat([h1, h2, torch.abs(h1 - h2), h1 * h2], dim=-1)
+        return self.classifier(u)
+
+
+class SiamesePairRegressionHead(nn.Module):
+    """Siamese Graph Pair Regression Head for continuous similarity (STS-B)."""
+
+    def __init__(
+        self,
+        d_model: int,
+        dropout: float = 0.1,
+        graph_readout: str = "root_anchored",
+        n_heads: int = 4,
+    ) -> None:
+        super().__init__()
+        if graph_readout in ("root_anchored", "hierarchical", "rhr"):
+            self.readout = RootAnchoredAttentionReadout(d_model, n_heads=n_heads, dropout=dropout)
+        elif graph_readout == "attention":
+            self.readout = AttentionGraphReadout(d_model, dropout=dropout)
+        else:
+            self.readout = None
+
+        self.regressor = nn.Sequential(
+            nn.Linear(4 * d_model, d_model),
+            nn.GELU(),
+            nn.Dropout(dropout),
+            nn.Linear(d_model, 1),
+        )
+
+    def _pool(self, node_reps: torch.Tensor, padding_mask: Optional[torch.Tensor] = None, root_indices: Optional[torch.Tensor] = None) -> torch.Tensor:
+        if self.readout is not None:
+            return self.readout(node_reps, padding_mask=padding_mask, root_indices=root_indices)
+        if padding_mask is not None:
+            mask = padding_mask.unsqueeze(-1).float()
+            return (node_reps * mask).sum(dim=1) / mask.sum(dim=1).clamp(min=1.0)
+        return node_reps.mean(dim=1)
+
+    def forward(
+        self,
+        node_reps_1: torch.Tensor,
+        node_reps_2: torch.Tensor,
+        padding_mask_1: Optional[torch.Tensor] = None,
+        padding_mask_2: Optional[torch.Tensor] = None,
+        root_indices_1: Optional[torch.Tensor] = None,
+        root_indices_2: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        h1 = self._pool(node_reps_1, padding_mask=padding_mask_1, root_indices=root_indices_1)
+        h2 = self._pool(node_reps_2, padding_mask=padding_mask_2, root_indices=root_indices_2)
+        u = torch.cat([h1, h2, torch.abs(h1 - h2), h1 * h2], dim=-1)
+        # Scaled sigmoid to span [0, 5]
+        return 5.0 * torch.sigmoid(self.regressor(u).squeeze(-1))
+
+
 class NodeClassificationHead(nn.Module):
     """Readout head for node-level classification."""
 
@@ -1275,6 +1378,20 @@ class RGSSM(nn.Module):
         self.task_head = task_head
 
     def forward(self, **kwargs: Any) -> torch.Tensor:
+        if "premise" in kwargs and "hypothesis" in kwargs:
+            p = kwargs["premise"]
+            h = kwargs["hypothesis"]
+            reps_1 = self.backbone(**p)
+            reps_2 = self.backbone(**h)
+            return self.task_head(
+                node_reps_1=reps_1,
+                node_reps_2=reps_2,
+                padding_mask_1=p.get("padding_mask"),
+                padding_mask_2=h.get("padding_mask"),
+                root_indices_1=p.get("root_indices"),
+                root_indices_2=h.get("root_indices"),
+            )
+
         padding_mask = kwargs.get("padding_mask")
         root_indices = kwargs.get("root_indices")
         node_reps = self.backbone(**kwargs)
@@ -1363,6 +1480,19 @@ def build_rgssm(
             head = AttentionGraphClassificationHead(d_model, num_classes, dropout=dropout)
         else:
             head = GraphClassificationHead(d_model, num_classes, dropout=dropout)
+    elif task in ("pair_classification", "sentence_pair_classification"):
+        head = SiamesePairClassificationHead(
+            d_model=d_model,
+            num_classes=num_classes,
+            dropout=dropout,
+            graph_readout=graph_readout,
+        )
+    elif task in ("pair_regression", "sentence_pair_regression"):
+        head = SiamesePairRegressionHead(
+            d_model=d_model,
+            dropout=dropout,
+            graph_readout=graph_readout,
+        )
     elif task == "node_classification":
         head = NodeClassificationHead(d_model, num_classes, dropout=dropout)
     else:

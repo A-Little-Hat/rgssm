@@ -249,6 +249,7 @@ class TrainingConfig:
     use_curriculum: bool = False  # Two-phase curriculum training (Phase 5)
     curriculum_warmup_steps: int = 1000  # Steps before focusing on sentence discourse graphs
     curriculum_min_nodes: int = 3  # Minimum node count for discourse curriculum filter
+    primary_metric: str = "accuracy"  # accuracy | mcc | f1 | pearson | spearman
 
 
 @dataclass

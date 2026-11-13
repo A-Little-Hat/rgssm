@@ -75,62 +75,78 @@ def main() -> int:
     train_graphs = []
     val_graphs = None
     test_graphs = None
+    is_pair_task = "pair" in task
 
     if typed.data.amr_dir is not None:
         data_path = Path(typed.data.amr_dir)
         log.info(f"Loading AMR data from {data_path}")
 
-        # Check if amr_dir is a directory with explicit train / val / dev / test split files
-        train_file = None
-        val_file = None
-        test_file = None
-        if data_path.is_dir():
-            for ext in (".txt", ".amr", ".penman"):
-                for stem in ("train", "training"):
-                    cand = data_path / f"{stem}{ext}"
-                    if cand.is_file() and train_file is None:
-                        train_file = cand
-                for stem in ("val", "valid", "validation", "dev"):
-                    cand = data_path / f"{stem}{ext}"
-                    if cand.is_file() and val_file is None:
-                        val_file = cand
-                for stem in ("test",):
-                    cand = data_path / f"{stem}{ext}"
-                    if cand.is_file() and test_file is None:
-                        test_file = cand
+        if is_pair_task:
+            from rgssm.pair_data import AMRPairDataset
+            train_s1 = data_path / "train_s1.penman"
+            train_s2 = data_path / "train_s2.penman"
+            val_s1 = data_path / "dev_s1.penman"
+            val_s2 = data_path / "dev_s2.penman"
 
-        if train_file is not None:
-            log.info(f"Found dedicated train file: {train_file.name}")
-            train_graphs = load_amr_corpus(str(train_file))
-            if val_file is not None:
-                log.info(f"Found dedicated val/dev file: {val_file.name}")
-                val_graphs = load_amr_corpus(str(val_file))
-            if test_file is not None:
-                log.info(f"Found dedicated test file: {test_file.name}")
-            graphs = train_graphs + (val_graphs or [])
+            log.info(f"Loading paired train datasets: {train_s1.name} + {train_s2.name}")
+            train_dataset = AMRPairDataset.from_paired_files(train_s1, train_s2)
+            log.info(f"Loaded {len(train_dataset):,d} training pairs.")
+
+            val_dataset = None
+            if val_s1.is_file() and val_s2.is_file():
+                log.info(f"Loading paired validation datasets: {val_s1.name} + {val_s2.name}")
+                val_dataset = AMRPairDataset.from_paired_files(val_s1, val_s2)
+                log.info(f"Loaded {len(val_dataset):,d} validation pairs.")
+
+            graphs = train_dataset.get_all_graphs() + (val_dataset.get_all_graphs() if val_dataset else [])
         else:
-            # Single file or directory without predefined split names -> split by ratios
-            graphs = load_amr_corpus(str(data_path))
-            n = len(graphs)
-            ratios = typed.data.split_ratios
-            train_end = int(n * ratios[0])
-            val_end = train_end + int(n * ratios[1])
-            train_graphs = graphs[:train_end] if train_end > 0 else graphs
-            val_graphs = graphs[train_end:val_end] if val_end > train_end else None
+            # Check if amr_dir is a directory with explicit train / val / dev / test split files
+            train_file = None
+            val_file = None
+            test_file = None
+            if data_path.is_dir():
+                for ext in (".txt", ".amr", ".penman"):
+                    for stem in ("train", "training"):
+                        cand = data_path / f"{stem}{ext}"
+                        if cand.is_file() and train_file is None:
+                            train_file = cand
+                    for stem in ("val", "valid", "validation", "dev"):
+                        cand = data_path / f"{stem}{ext}"
+                        if cand.is_file() and val_file is None:
+                            val_file = cand
+                    for stem in ("test",):
+                        cand = data_path / f"{stem}{ext}"
+                        if cand.is_file() and test_file is None:
+                            test_file = cand
+
+            if train_file is not None:
+                log.info(f"Found dedicated train file: {train_file.name}")
+                train_graphs = load_amr_corpus(str(train_file))
+                if val_file is not None:
+                    log.info(f"Found dedicated val/dev file: {val_file.name}")
+                    val_graphs = load_amr_corpus(str(val_file))
+                if test_file is not None:
+                    log.info(f"Found dedicated test file: {test_file.name}")
+                graphs = train_graphs + (val_graphs or [])
+            else:
+                # Single file or directory without predefined split names -> split by ratios
+                graphs = load_amr_corpus(str(data_path))
+                n = len(graphs)
+                ratios = typed.data.split_ratios
+                train_end = int(n * ratios[0])
+                val_end = train_end + int(n * ratios[1])
+                train_graphs = graphs[:train_end] if train_end > 0 else graphs
+                val_graphs = graphs[train_end:val_end] if val_end > train_end else None
+
+            train_dataset = AMRDataset(train_graphs)
+            val_dataset = AMRDataset(val_graphs) if val_graphs else None
     else:
         log.info("No AMR corpus specified, using built-in samples")
         graphs = load_sample_graphs()
         train_graphs = graphs
         val_graphs = graphs
-
-    # If we have very few graphs (dev mode), use all for both
-    if len(train_graphs) < 3:
-        log.warning("Very few training graphs — using all graphs for both train and val")
-        train_graphs = graphs
-        val_graphs = graphs
-
-    train_dataset = AMRDataset(train_graphs)
-    val_dataset = AMRDataset(val_graphs) if val_graphs else None
+        train_dataset = AMRDataset(train_graphs)
+        val_dataset = AMRDataset(val_graphs) if val_graphs else None
 
     # Build vocabularies
     concept_vocab = ConceptVocab.from_graphs(graphs)
@@ -234,6 +250,7 @@ def main() -> int:
         use_curriculum=getattr(typed.training, "use_curriculum", False),
         curriculum_warmup_steps=getattr(typed.training, "curriculum_warmup_steps", 1000),
         curriculum_min_nodes=getattr(typed.training, "curriculum_min_nodes", 3),
+        primary_metric=getattr(typed.training, "primary_metric", "accuracy"),
     )
 
     final_metrics = trainer.train()

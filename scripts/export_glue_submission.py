@@ -69,41 +69,79 @@ def export_task_submission(
         c_vocab = PROJECT_ROOT / "checkpoints" / "concept_vocab.json"
         r_vocab = PROJECT_ROOT / "checkpoints" / "relation_vocab.json"
 
-    print(f"[{tsv_name}] Loading test graphs from: {test_file}")
-    graphs = load_amr_corpus(test_file)
-    print(f"[{tsv_name}] Loaded {len(graphs)} test graphs.")
-
-    print(f"[{tsv_name}] Loading checkpoint from: {checkpoint_path}")
-    predictor = RGSSMPredictor.from_checkpoint(
-        checkpoint_path=str(ckpt_path),
-        concept_vocab_path=str(c_vocab),
-        relation_vocab_path=str(r_vocab),
-        task="graph_classification",
-        device=device,
-    )
-
-    print(f"[{tsv_name}] Running inference...")
-    results = predictor.predict_batch(graphs, batch_size=32)
-
-    # Extract indices and predictions
-    entries: List[Dict[str, Any]] = []
-    for idx, (g, r) in enumerate(zip(graphs, results)):
-        # Extract explicit original idx from metadata if present
-        meta_idx = getattr(g, "metadata", {}).get("idx", None) if hasattr(g, "metadata") else None
-        if meta_idx is None and hasattr(g, "penman_graph") and g.penman_graph is not None:
-            meta_idx = g.penman_graph.metadata.get("idx", None)
-
-        graph_idx = int(meta_idx) if meta_idx is not None else idx
-        pred_val = r["label"]
-
-        if task_key == "rte":
-            pred_formatted = RTE_LABEL_MAP.get(pred_val, "not_entailment")
-        elif task_key == "stsb":
-            pred_formatted = f"{float(r.get('score', pred_val)):.3f}"
+    is_pair = task_key in ("mrpc", "rte", "wnli", "stsb")
+    if is_pair:
+        from rgssm.pair_data import AMRPairDataset
+        test_path = Path(test_file)
+        if test_path.is_dir():
+            s1_file = test_path / "test_s1.penman"
+            s2_file = test_path / "test_s2.penman"
+        elif "_s1" in test_path.name:
+            s1_file = test_path
+            s2_file = test_path.parent / test_path.name.replace("_s1", "_s2")
         else:
+            s1_file = test_path.parent / "test_s1.penman"
+            s2_file = test_path.parent / "test_s2.penman"
+
+        print(f"[{tsv_name}] Loading test pair graphs from: {s1_file.name} + {s2_file.name}")
+        pair_dataset = AMRPairDataset.from_paired_files(s1_file, s2_file)
+        print(f"[{tsv_name}] Loaded {len(pair_dataset)} test pairs.")
+
+        print(f"[{tsv_name}] Loading checkpoint from: {checkpoint_path}")
+        task_type = "pair_regression" if task_key == "stsb" else "pair_classification"
+        predictor = RGSSMPredictor.from_checkpoint(
+            checkpoint_path=str(ckpt_path),
+            concept_vocab_path=str(c_vocab),
+            relation_vocab_path=str(r_vocab),
+            task=task_type,
+            device=device,
+        )
+
+        print(f"[{tsv_name}] Running inference...")
+        results = predictor.predict_pair_batch(pair_dataset, batch_size=32)
+
+        entries: List[Dict[str, Any]] = []
+        for pair_sample, r in zip(pair_dataset.pairs, results):
+            graph_idx = pair_sample.pair_id
+            pred_val = r["label"]
+
+            if task_key == "rte":
+                pred_formatted = RTE_LABEL_MAP.get(int(pred_val), "not_entailment")
+            elif task_key == "stsb":
+                pred_formatted = f"{float(r.get('score', pred_val)):.3f}"
+            else:
+                pred_formatted = str(int(pred_val))
+
+            entries.append({"index": graph_idx, "prediction": pred_formatted})
+    else:
+        print(f"[{tsv_name}] Loading test graphs from: {test_file}")
+        graphs = load_amr_corpus(test_file)
+        print(f"[{tsv_name}] Loaded {len(graphs)} test graphs.")
+
+        print(f"[{tsv_name}] Loading checkpoint from: {checkpoint_path}")
+        predictor = RGSSMPredictor.from_checkpoint(
+            checkpoint_path=str(ckpt_path),
+            concept_vocab_path=str(c_vocab),
+            relation_vocab_path=str(r_vocab),
+            task="graph_classification",
+            device=device,
+        )
+
+        print(f"[{tsv_name}] Running inference...")
+        results = predictor.predict_batch(graphs, batch_size=32)
+
+        # Extract indices and predictions
+        entries = []
+        for idx, (g, r) in enumerate(zip(graphs, results)):
+            meta_idx = getattr(g, "metadata", {}).get("idx", None) if hasattr(g, "metadata") else None
+            if meta_idx is None and hasattr(g, "penman_graph") and g.penman_graph is not None:
+                meta_idx = g.penman_graph.metadata.get("idx", None)
+
+            graph_idx = int(meta_idx) if meta_idx is not None else idx
+            pred_val = r["label"]
             pred_formatted = str(int(pred_val))
 
-        entries.append({"index": graph_idx, "prediction": pred_formatted})
+            entries.append({"index": graph_idx, "prediction": pred_formatted})
 
     # Sort strictly by index
     entries.sort(key=lambda x: x["index"])

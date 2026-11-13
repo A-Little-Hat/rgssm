@@ -491,3 +491,50 @@ def compare_scaling_profiles(
             model_name=name,
         )
     return all_results
+
+
+# ===========================================================================
+# GLUE Benchmark Task Evaluation Metrics
+# ===========================================================================
+
+def compute_mcc(preds: List[int], labels: List[int]) -> float:
+    """Compute Matthews Correlation Coefficient (MCC) for binary classification (CoLA)."""
+    try:
+        from sklearn.metrics import matthews_corrcoef
+        return float(matthews_corrcoef(labels, preds))
+    except Exception:
+        # Pure numpy fallback
+        import numpy as np
+        p = np.array(preds, dtype=np.int32)
+        y = np.array(labels, dtype=np.int32)
+        tp = np.sum((p == 1) & (y == 1))
+        tn = np.sum((p == 0) & (y == 0))
+        fp = np.sum((p == 1) & (y == 0))
+        fn = np.sum((p == 0) & (y == 1))
+        denom = np.sqrt(float((tp + fp) * (tp + fn) * (tn + fp) * (tn + fn)))
+        if denom == 0:
+            return 0.0
+        return float((tp * tn - fp * fn) / denom)
+
+
+def compute_f1_accuracy(preds: List[int], labels: List[int]) -> Dict[str, float]:
+    """Compute Accuracy and F1-score for binary sentence-pair classification (MRPC)."""
+    from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
+    return {
+        "accuracy": float(accuracy_score(labels, preds)),
+        "f1": float(f1_score(labels, preds, average="binary", zero_division=0)),
+        "precision": float(precision_score(labels, preds, average="binary", zero_division=0)),
+        "recall": float(recall_score(labels, preds, average="binary", zero_division=0)),
+    }
+
+
+def compute_pearson_spearman(preds: List[float], labels: List[float]) -> Dict[str, float]:
+    """Compute Pearson r and Spearman rho for continuous semantic similarity (STS-B)."""
+    from scipy.stats import pearsonr, spearmanr
+    p_corr, _ = pearsonr(preds, labels)
+    s_corr, _ = spearmanr(preds, labels)
+    return {
+        "pearson": float(p_corr),
+        "spearman": float(s_corr),
+    }
+

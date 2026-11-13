@@ -173,6 +173,46 @@ def main() -> int:
             log.info(f"Loading saved relation vocab from {r_vocab_file}")
             relation_vocab = RelationVocab.load(str(r_vocab_file))
 
+        if "pair" in args.task or (args.amr_dir and ("_s1" in args.amr_dir or (Path(args.amr_dir).is_dir() and (Path(args.amr_dir) / "dev_s1.penman").exists()))):
+            from rgssm.pair_data import AMRPairDataset
+            from rgssm.inference import RGSSMPredictor
+            amr_p = Path(args.amr_dir) if args.amr_dir else Path("data/mrpc")
+            if amr_p.is_dir():
+                s1_file = amr_p / "dev_s1.penman"
+                s2_file = amr_p / "dev_s2.penman"
+            elif "_s1" in amr_p.name:
+                s1_file = amr_p
+                s2_file = amr_p.parent / amr_p.name.replace("_s1", "_s2")
+            else:
+                s1_file = amr_p
+                s2_file = amr_p
+
+            pair_dataset = AMRPairDataset.from_paired_files(s1_file, s2_file)
+            predictor = RGSSMPredictor.from_checkpoint(
+                checkpoint_path=str(ckpt_path),
+                concept_vocab_path=str(c_vocab_file),
+                relation_vocab_path=str(r_vocab_file),
+                task="pair_classification",
+                device=device,
+            )
+            results = predictor.predict_pair_batch(pair_dataset, batch_size=32)
+            preds = [r["label"] for r in results]
+            labels = [p.label for p in pair_dataset.pairs]
+            from rgssm.evaluation import compute_f1_accuracy, compute_mcc
+            f1_dict = compute_f1_accuracy(preds, labels)
+            mcc = compute_mcc(preds, labels)
+
+            print("\n" + "=" * 50)
+            print(f"CHECKPOINT EVALUATION RESULTS ({args.checkpoint})")
+            print("=" * 50)
+            print(f"  Task:       pair_classification")
+            print(f"  Samples:    {len(pair_dataset)}")
+            print(f"  Accuracy:   {f1_dict['accuracy']:.2%}")
+            print(f"  F1-Score:   {f1_dict['f1']:.4f}")
+            print(f"  MCC:        {mcc:.4f}")
+            print("=" * 50 + "\n")
+            return 0
+
         if args.task == "graph_classification":
             from rgssm.inference import RGSSMPredictor
 
@@ -195,12 +235,14 @@ def main() -> int:
                 **extra_kwargs,
             )
             results = predictor.predict_batch(graphs, batch_size=32)
-            correct = sum(
-                1 for g, r in zip(graphs, results)
-                if getattr(g, "label", None) is not None and r["label"] == g.label
-            )
-            total = sum(1 for g in graphs if getattr(g, "label", None) is not None)
+            preds = [r["label"] for r in results]
+            valid_pairs = [(r["label"], g.label) for g, r in zip(graphs, results) if getattr(g, "label", None) is not None]
+            correct = sum(1 for p, y in valid_pairs if p == y)
+            total = len(valid_pairs)
             acc = correct / max(total, 1)
+
+            from rgssm.evaluation import compute_mcc, compute_f1_accuracy
+            mcc = compute_mcc([p for p, _ in valid_pairs], [y for _, y in valid_pairs]) if valid_pairs else 0.0
 
             print("\n" + "=" * 50)
             print(f"CHECKPOINT EVALUATION RESULTS ({args.checkpoint})")
@@ -208,6 +250,7 @@ def main() -> int:
             print(f"  Task:       {args.task}")
             print(f"  Samples:    {len(graphs)}")
             print(f"  Accuracy:   {acc:.2%} ({correct}/{total} correct)")
+            print(f"  MCC:        {mcc:.4f}")
             print("=" * 50 + "\n")
             return 0
 

@@ -220,9 +220,20 @@ def compute_rdrop_loss(
     return total_loss, ce_loss, kl_loss
 
 
+def _send_to_device(obj: Any, device: torch.device) -> Any:
+    """Recursively move tensors or nested tensor structures to device."""
+    if isinstance(obj, torch.Tensor):
+        return obj.to(device)
+    elif isinstance(obj, dict):
+        return {k: _send_to_device(v, device) for k, v in obj.items()}
+    elif isinstance(obj, list):
+        return [_send_to_device(x, device) for x in obj]
+    return obj
+
+
 def train_step(
     model: nn.Module,
-    batch: Dict[str, torch.Tensor],
+    batch: Dict[str, Any],
     optimizer: AdamW,
     grad_clip: float = 1.0,
     scaler: Optional[torch.amp.GradScaler] = None,
@@ -237,7 +248,7 @@ def train_step(
     """Execute a single forward-backward-optimizer step with AMP and R-Drop support."""
     model.train()
     device = next(model.parameters()).device
-    batch_dev = {k: v.to(device) if isinstance(v, torch.Tensor) else v for k, v in batch.items()}
+    batch_dev = _send_to_device(batch, device)
 
     device_type = "cuda" if device.type == "cuda" else "cpu"
     # CPU autocast only supports bfloat16 in PyTorch
@@ -316,15 +327,15 @@ def train_step(
 @torch.no_grad()
 def eval_step(
     model: nn.Module,
-    batch: Dict[str, torch.Tensor],
+    batch: Dict[str, Any],
     use_amp: bool = False,
     amp_dtype: torch.dtype = torch.float16,
     **kwargs: Any,
-) -> Dict[str, float]:
+) -> Dict[str, Any]:
     """Execute a single validation forward evaluation step."""
     model.eval()
     device = next(model.parameters()).device
-    batch_dev = {k: v.to(device) if isinstance(v, torch.Tensor) else v for k, v in batch.items()}
+    batch_dev = _send_to_device(batch, device)
 
     device_type = "cuda" if device.type == "cuda" else "cpu"
     effective_amp = use_amp and (device_type == "cuda" or amp_dtype == torch.bfloat16)
@@ -358,7 +369,11 @@ def eval_step(
         total = mask.sum().float()
         acc = (correct / total.clamp(min=1.0)).item()
 
-    return {"loss": loss.item(), "accuracy": acc}
+    res: Dict[str, Any] = {"loss": loss.item(), "accuracy": acc}
+    if "labels" in batch_dev:
+        res["preds"] = preds.detach().cpu().tolist()
+        res["labels"] = batch_dev["labels"].detach().cpu().tolist()
+    return res
 
 
 # ---------------------------------------------------------------------------
@@ -405,6 +420,7 @@ class RGSSMTrainer:
         use_curriculum: bool = False,
         curriculum_warmup_steps: int = 1000,
         curriculum_min_nodes: int = 3,
+        primary_metric: str = "accuracy",
         **kwargs: Any,
     ) -> None:
         self.model = model
@@ -475,12 +491,25 @@ class RGSSMTrainer:
         self.ema = EMAModel(self.model, decay=ema_decay) if use_ema else None
 
         self.global_step = 0
+        self.primary_metric = primary_metric.lower()
         self.best_val_loss = float("inf")
         self.best_val_acc = 0.0
+        self.best_val_score = float("-inf")
         self.patience_counter = 0
 
-    def _make_loader(self, dataset: AMRDataset, shuffle: bool = True, dropedge_rate: float = 0.0) -> DataLoader:
+    def _make_loader(self, dataset: Any, shuffle: bool = True, dropedge_rate: float = 0.0) -> DataLoader:
+        is_pair = hasattr(dataset, "pairs") or "pair" in self.task
+
         def collate_fn(samples):
+            if is_pair:
+                from rgssm.pair_data import collate_amr_pair_batch
+                return collate_amr_pair_batch(
+                    samples,
+                    self.concept_vocab,
+                    self.relation_vocab,
+                    dropedge_rate=dropedge_rate,
+                    is_regression=("regression" in self.task),
+                )
             return collate_amr_batch(
                 samples,
                 self.concept_vocab,
@@ -645,8 +674,20 @@ class RGSSMTrainer:
                 val_metrics = self.evaluate()
                 val_loss = val_metrics.get("loss", float("inf"))
                 val_acc = val_metrics.get("accuracy", 0.0)
+                val_mcc = val_metrics.get("mcc", 0.0)
+                val_f1 = val_metrics.get("f1", 0.0)
 
-                if "classification" in self.task:
+                if self.primary_metric == "mcc":
+                    log.info(
+                        f"  -> Validation Results | Val MCC: {val_mcc:.4f} (Best: {max(self.best_val_score, val_mcc):.4f}) | "
+                        f"Val Loss: {val_loss:.4f} | Val Acc: {val_acc * 100:>5.2f}%"
+                    )
+                elif self.primary_metric in ("f1", "accuracy_f1"):
+                    log.info(
+                        f"  -> Validation Results | Val F1: {val_f1 * 100:>5.2f}% (Best: {max(self.best_val_score, val_f1) * 100:>5.2f}%) | "
+                        f"Val Acc: {val_acc * 100:>5.2f}% | Val Loss: {val_loss:.4f}"
+                    )
+                elif "classification" in self.task:
                     log.info(
                         f"  -> Validation Results | Val Loss: {val_loss:.4f} | "
                         f"Val Accuracy: {val_acc * 100:>5.2f}% (Best: {max(self.best_val_acc, val_acc) * 100:>5.2f}%)"
@@ -658,14 +699,34 @@ class RGSSMTrainer:
                     )
 
                 if self.tracker:
-                    self.tracker.log(
-                        {"val/loss": val_loss, "val/accuracy": val_acc},
-                        step=self.global_step,
-                    )
+                    log_dict = {"val/loss": val_loss, "val/accuracy": val_acc}
+                    if "mcc" in val_metrics:
+                        log_dict["val/mcc"] = val_metrics["mcc"]
+                    if "f1" in val_metrics:
+                        log_dict["val/f1"] = val_metrics["f1"]
+                    self.tracker.log(log_dict, step=self.global_step)
 
-                # For classification, monitor accuracy primarily and loss secondarily
+                # Checkpoint selection logic
                 is_best = False
-                if "classification" in self.task:
+                if self.primary_metric == "mcc":
+                    if val_mcc > self.best_val_score:
+                        self.best_val_score = val_mcc
+                        self.best_val_acc = val_acc
+                        self.best_val_loss = val_loss
+                        is_best = True
+                    elif val_mcc == self.best_val_score and val_loss < self.best_val_loss:
+                        self.best_val_loss = val_loss
+                        is_best = True
+                elif self.primary_metric in ("f1", "accuracy_f1"):
+                    if val_f1 > self.best_val_score:
+                        self.best_val_score = val_f1
+                        self.best_val_acc = val_acc
+                        self.best_val_loss = val_loss
+                        is_best = True
+                    elif val_f1 == self.best_val_score and val_loss < self.best_val_loss:
+                        self.best_val_loss = val_loss
+                        is_best = True
+                elif "classification" in self.task:
                     if val_acc > self.best_val_acc:
                         self.best_val_acc = val_acc
                         self.best_val_loss = val_loss
@@ -681,7 +742,12 @@ class RGSSMTrainer:
                 if is_best:
                     self.patience_counter = 0
                     self.save_checkpoint("best.pt")
-                    log.info(f"  [*] Saved new best checkpoint 'best.pt' (Val Acc: {val_acc * 100:.2f}%)")
+                    if self.primary_metric == "mcc":
+                        log.info(f"  [*] Saved new best checkpoint 'best.pt' (Val MCC: {val_mcc:.4f}, Val Acc: {val_acc * 100:.2f}%)")
+                    elif self.primary_metric in ("f1", "accuracy_f1"):
+                        log.info(f"  [*] Saved new best checkpoint 'best.pt' (Val F1: {val_f1 * 100:.2f}%, Val Acc: {val_acc * 100:.2f}%)")
+                    else:
+                        log.info(f"  [*] Saved new best checkpoint 'best.pt' (Val Acc: {val_acc * 100:.2f}%)")
                 else:
                     self.patience_counter += 1
                     log.info(f"  Early stopping counter: {self.patience_counter}/{self.patience}")
@@ -698,6 +764,7 @@ class RGSSMTrainer:
             "global_step": self.global_step,
             "best_val_loss": self.best_val_loss,
             "best_val_acc": self.best_val_acc,
+            "best_val_score": self.best_val_score,
             "loss": tracker.get("loss"),
             "accuracy": tracker.get("accuracy"),
         }
@@ -714,6 +781,8 @@ class RGSSMTrainer:
 
         val_loader = self._make_loader(self.val_dataset, shuffle=False)
         tracker = MetricTracker()
+        all_preds: List[int] = []
+        all_labels: List[int] = []
         try:
             for batch in val_loader:
                 if self.task == "denoising":
@@ -732,11 +801,23 @@ class RGSSMTrainer:
                     use_amp=self.use_amp,
                     amp_dtype=self.amp_dtype,
                 )
-                tracker.update(metrics, n=len(batch["concept_ids"]))
+                if "preds" in metrics and "labels" in metrics:
+                    all_preds.extend(metrics["preds"])
+                    all_labels.extend(metrics["labels"])
+                scalar_metrics = {k: v for k, v in metrics.items() if isinstance(v, (int, float))}
+                n_items = len(batch["labels"]) if "labels" in batch else len(batch.get("concept_ids", []))
+                tracker.update(scalar_metrics, n=n_items)
         finally:
             if orig_params is not None and self.ema is not None:
                 self.ema.restore(self.model, orig_params)
-        return tracker.compute()
+
+        results = tracker.compute()
+        if all_preds and all_labels:
+            from rgssm.evaluation import compute_mcc, compute_f1_accuracy
+            results["mcc"] = compute_mcc(all_preds, all_labels)
+            f1_dict = compute_f1_accuracy(all_preds, all_labels)
+            results["f1"] = f1_dict.get("f1", 0.0)
+        return results
 
     def save_checkpoint(self, filename: str) -> Path:
         """Save a checkpoint dictionary."""
