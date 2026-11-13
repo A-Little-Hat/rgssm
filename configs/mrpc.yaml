@@ -1,0 +1,83 @@
+# RGSSM MRPC Sentence-Pair Paraphrase Classification Configuration
+# ================================================================
+# Usage:
+#   ./.cenv/python.exe scripts/train.py config=mrpc
+
+# ---------- Project ----------
+project:
+  name: rgssm-mrpc
+  seed: 42
+
+# ---------- Data ----------
+data:
+  amr_dir: data/mrpc
+  num_workers: 2
+  max_nodes: 96
+  split_ratios: [0.8, 0.1, 0.1]
+
+# ---------- Model ----------
+model:
+  d_model: 256
+  d_state: 16
+  d_conv: 4
+  expand: 2
+  n_layers: 4
+  dropout: 0.30
+  stage: C               # Dual-traversal + reentrancy bias
+  use_co_scanning: true
+  use_relational_highway: true
+  use_edge_ssm: true
+  use_directional_gate: true
+  use_polarity_reflection: true
+
+# ---------- Reentrancy Bias (Stage C) ----------
+bias:
+  d_hidden: 64
+  use_hop_count: true
+  use_relation_labels: true
+
+# ---------- Pooling ----------
+pooling:
+  method: attention
+  n_heads: 4
+
+# ---------- Training ----------
+training:
+  batch_size: 16         # 16 pairs = 32 graphs per batch (fits nicely in 4GB VRAM)
+  lr: 2.0e-4
+  weight_decay: 0.10     # Regularization against overfitting
+  scheduler: cosine
+  warmup_steps: 200
+  max_steps: 3000        # ~13 epochs
+  grad_clip: 1.0
+  accumulation_steps: 1
+  eval_every: 100        # Evaluate F1 every 100 steps
+  save_every: 500
+  patience: 25
+  use_amp: true
+  amp_dtype: fp16
+  label_smoothing: 0.10
+  use_ema: true
+  ema_decay: 0.995
+  use_rdrop: true
+  rdrop_alpha: 2.0
+  primary_metric: f1     # Primary metric: F1-Score (official GLUE metric)
+
+# ---------- Task ----------
+task:
+  task: pair_classification
+  num_classes: 2
+  graph_readout: root_anchored  # Root-Anchored Hierarchical Readout
+
+# ---------- Logging ----------
+logging:
+  backend: tensorboard
+  log_dir: ./logs/mrpc
+  log_every: 20
+
+# ---------- Paths ----------
+paths:
+  checkpoint_dir: ./checkpoints/mrpc
+  output_dir: ./outputs/mrpc
+  cache_dir: ./cache/mrpc
+
