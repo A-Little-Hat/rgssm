@@ -1,0 +1,42 @@
+[
+  {
+    "model": "rgssm_C",
+    "seed": 42,
+    "overall_loss": 7.69445196219853,
+    "overall_acc": 0.04558428356956158,
+    "reentrancy_1_acc": 0.03114997548982501,
+    "dep_short_acc": 0.018471171232787045,
+    "reentrancy_0_acc": 0.022727273404598236,
+    "reentrancy_3plus_acc": 0.048810604587197305,
+    "dep_medium_acc": 0.04546081176137223,
+    "reentrancy_2_acc": 0.03387110633775592,
+    "dep_long_acc": 0.0,
+    "reentrancy_1_loss": 7.7178245186805725,
+    "dep_short_loss": 8.002731973474676,
+    "reentrancy_0_loss": 7.786258220672607,
+    "reentrancy_3plus_loss": 7.675529289245605,
+    "dep_medium_loss": 7.618918278638055,
+    "reentrancy_2_loss": 7.7013529141743975,
+    "dep_long_loss": 7.686718940734863
+  },
+  {
+    "model": "gt",
+    "seed": 42,
+    "overall_loss": 7.644689747265407,
+    "overall_acc": 0.04532762241017606,
+    "reentrancy_1_acc": 0.037860380951315165,
+    "dep_short_acc": 0.024440837346694687,
+    "reentrancy_0_acc": 0.0311390720307827,
+    "reentrancy_3plus_acc": 0.048918192461133006,
+    "dep_medium_acc": 0.04843245024847634,
+    "reentrancy_2_acc": 0.04462282623474797,
+    "dep_long_acc": 0.25,
+    "reentrancy_1_loss": 7.821465730667114,
+    "dep_short_loss": 7.761975375088778,
+    "reentrancy_0_loss": 7.845379590988159,
+    "reentrancy_3plus_loss": 7.615063810348511,
+    "dep_medium_loss": 7.550658085766961,
+    "reentrancy_2_loss": 7.767852147420247,
+    "dep_long_loss": 6.50048828125
+  }
+]
