@@ -1,0 +1,83 @@
+{
+  "seeds": [
+    42,
+    43,
+    44,
+    45,
+    46
+  ],
+  "recipe": {
+    "lr": 0.0003,
+    "warmup_steps": 200,
+    "scheduler": "cosine",
+    "weight_decay": 0.02,
+    "dropout": 0.2,
+    "label_smoothing": 0.05,
+    "dropedge": 0.05,
+    "use_rdrop": false,
+    "use_ema": false,
+    "batch_single": 32,
+    "batch_pair": 16,
+    "max_steps": 2000,
+    "eval_every": 100,
+    "patience": 8,
+    "amp": "fp16",
+    "head": "mean"
+  },
+  "d_model": 192,
+  "rgssm_layers": 3,
+  "tasks": {
+    "sst2": {
+      "n_train": 67349,
+      "vocab_concept": 14253,
+      "vocab_relation": 102,
+      "node_sum": 483527,
+      "rgssm_A": 6051675,
+      "rgssm_B": 8415387,
+      "rgssm_C": 8447627,
+      "baselines": {
+        "gcn": {
+          "layers": 12,
+          "params": 4353314,
+          "ratio": 0.515
+        },
+        "gat": {
+          "layers": 12,
+          "params": 4800290,
+          "ratio": 0.568
+        },
+        "gt": {
+          "layers": 10,
+          "params": 8345074,
+          "ratio": 0.988
+        }
+      }
+    },
+    "cola": {
+      "n_train": 8551,
+      "vocab_concept": 4483,
+      "vocab_relation": 68,
+      "node_sum": 58910,
+      "rgssm_A": 4174203,
+      "rgssm_B": 6537915,
+      "rgssm_C": 6569067,
+      "baselines": {
+        "gcn": {
+          "layers": 12,
+          "params": 2477474,
+          "ratio": 0.377
+        },
+        "gat": {
+          "layers": 12,
+          "params": 2924450,
+          "ratio": 0.445
+        },
+        "gt": {
+          "layers": 10,
+          "params": 6469234,
+          "ratio": 0.985
+        }
+      }
+    }
+  }
+}
