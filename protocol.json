@@ -24,55 +24,63 @@
     "amp": "fp16",
     "head": "mean"
   },
-  "d_model": 192,
+  "rgssm_d_model": 192,
   "rgssm_layers": 3,
   "tasks": {
     "sst2": {
       "n_train": 67349,
-      "vocab_concept": 14253,
-      "vocab_relation": 102,
-      "node_sum": 483527,
+      "vocab": [
+        14253,
+        102
+      ],
       "rgssm_A": 6051675,
       "rgssm_B": 8415387,
       "rgssm_C": 8447627,
       "baselines": {
         "gcn": {
-          "layers": 12,
-          "params": 4353314,
-          "ratio": 0.515
+          "d_model": 384,
+          "layers": 8,
+          "params": 8510466,
+          "ratio": 1.007
         },
         "gat": {
-          "layers": 12,
-          "params": 4800290,
-          "ratio": 0.568
+          "d_model": 384,
+          "layers": 4,
+          "params": 8508930,
+          "ratio": 1.007
         },
         "gt": {
-          "layers": 10,
-          "params": 8345074,
-          "ratio": 0.988
+          "d_model": 256,
+          "layers": 4,
+          "params": 8397218,
+          "ratio": 0.994
         }
       }
     },
     "cola": {
       "n_train": 8551,
-      "vocab_concept": 4483,
-      "vocab_relation": 68,
-      "node_sum": 58910,
+      "vocab": [
+        4483,
+        68
+      ],
       "rgssm_A": 4174203,
       "rgssm_B": 6537915,
       "rgssm_C": 6569067,
       "baselines": {
         "gcn": {
+          "d_model": 448,
           "layers": 12,
-          "params": 2477474,
-          "ratio": 0.377
+          "params": 6433474,
+          "ratio": 0.979
         },
         "gat": {
-          "layers": 12,
-          "params": 2924450,
-          "ratio": 0.445
+          "d_model": 384,
+          "layers": 10,
+          "params": 6538242,
+          "ratio": 0.995
         },
         "gt": {
+          "d_model": 192,
           "layers": 10,
           "params": 6469234,
           "ratio": 0.985
