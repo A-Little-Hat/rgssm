@@ -47,3 +47,4 @@ data/stsb/
 data_pipeline/models/
 glue_submissions/*.zip
 doc_archieve/Submission/
+previous_checkpoints/
