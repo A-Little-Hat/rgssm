@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """
-Step 2 probe — file logging + incremental saving + resume.
+Step 2 probe — FINAL: leak-free + bf16 + NaN guard + logging + resume.
+Self-contained: own training loop; does NOT use rgssm.training,
+so training.py needs NO changes for this probe.
 
-Log file : probe_<tag>.log         (timestamps, console-এর সবকিছু)
-Results  : প্রতিটি (model,seed) শেষ হলেই JSON-এ লেখা হয়
-Resume   : restart করলে completed run skip + চলমান run শেষ checkpoint থেকে continue
-Fresh    : --fresh দিলে সব ignore করে নতুন করে শুরু
+Built-in fixes:
+  * morpheme leak: when a concept id is replaced, its n-grams/sense are hidden too
+  * bf16 by default (no fp16 overflow); --precision fp16/fp32 available
+  * NaN guard: non-finite loss skips the step; 20 in a row aborts the run
+  * cross-entropy computed in fp32
+  * log file probe_<tag>.log; results saved after every run; resume via last.pt
 
 Usage:
-  ./.cenv/python.exe scripts/step2_probe.py --steps 10000 --seeds 3 --tag probe_lf \
-      --results probe_lf.json --meta probe_lf_meta.json
+  ./.cenv/python.exe scripts/step2_probe.py --steps 10000 --seeds 3 --tag probe_bf16 \
+      --results probe_bf16.json --meta probe_bf16_meta.json
 """
 import argparse, json, time, math, collections, datetime
 import numpy as np
@@ -31,10 +35,11 @@ ap.add_argument("--seeds", type=int, default=3)
 ap.add_argument("--steps", type=int, default=2500)
 ap.add_argument("--results", default="probe_results.json")
 ap.add_argument("--meta", default="probe_meta.json")
-ap.add_argument("--models", default="gcn,gat,gt,rgssm_A,rgssm_B,rgssm_C")
+ap.add_argument("--models", default="rgssm_A,rgssm_B,rgssm_C,gcn,gat,gt")
 ap.add_argument("--tag", default="probe")
-ap.add_argument("--fresh", action="store_true", help="ignore existing results/checkpoints")
+ap.add_argument("--fresh", action="store_true")
 ap.add_argument("--no-leak-fix", action="store_true")
+ap.add_argument("--precision", default="bf16", choices=["bf16", "fp16", "fp32"])
 a = ap.parse_args()
 
 seeds  = [42] if a.smoke else [42, 43, 44, 45, 46][:a.seeds]
@@ -43,6 +48,9 @@ models = ["rgssm_C", "gt"] if a.smoke else [m.strip() for m in a.models.split(",
 LEAK_FIX = not a.no_leak_fix
 dev = get_device()
 eval_every = max(50, steps // 10)
+AMP_DTYPE = {"bf16": torch.bfloat16, "fp16": torch.float16, "fp32": torch.float32}[a.precision]
+USE_AMP = a.precision != "fp32"
+USE_SCALER = (a.precision == "fp16")
 
 LOG_PATH = Path(f"probe_{a.tag}.log")
 def log(msg):
@@ -52,9 +60,9 @@ def log(msg):
         f.write(line + "\n")
 
 log("=" * 60)
-log(f"START tag={a.tag} steps={steps} seeds={seeds} models={models} leak_fix={LEAK_FIX}")
+log(f"START tag={a.tag} steps={steps} seeds={seeds} models={models} "
+    f"leak_fix={LEAK_FIX} precision={a.precision}")
 
-# ---- corpus ----
 train_g = load_amr_corpus("data/sst2/train.penman")
 val_g   = load_amr_corpus("data/sst2/dev.penman")
 for g in train_g: g.label = None
@@ -88,7 +96,8 @@ for name in models:
                 p = nparams(build(name, dc, lc))
                 if best is None or abs(p - target) < abs(best[2] - target):
                     best = (dc, lc, p)
-                if p > target * 1.15: break
+                if p > target * 1.15:
+                    break
         shapes[name] = (best[0], best[1])
     params[name] = nparams(build(name, *shapes[name]))
 log(f"target {target/1e6:.2f}M | shapes {shapes}")
@@ -109,7 +118,8 @@ def corrupt(b):
     if LEAK_FIX:
         changed = c != orig
         for k in ("concept_ngram_ids", "concept_ngram_lens", "concept_sense_ids"):
-            if k in b: b[k][changed] = 0
+            if k in b:
+                b[k][changed] = 0
     return b
 
 @torch.no_grad()
@@ -123,7 +133,7 @@ def evaluate(model, graphs):
     for b in ld:
         b = corrupt(to_dev(b)); mask = b["corruption_mask"]
         if mask.sum() == 0: continue
-        with torch.amp.autocast("cuda", dtype=torch.float16, enabled=(dev.type == "cuda")):
+        with torch.amp.autocast("cuda", dtype=AMP_DTYPE, enabled=(dev.type == "cuda" and USE_AMP)):
             logits = model(**b)
         lg = logits[mask].float(); tg = b["target_ids"][mask]
         lo.append(F.cross_entropy(lg, tg).item())
@@ -135,7 +145,6 @@ def lr_at(step, warm=200):
     prog = (step - warm) / max(1, steps - warm)
     return 3e-4 * 0.5 * (1 + math.cos(math.pi * min(1.0, prog)))
 
-# ---- load existing results (resume) ----
 rows = []
 if not a.fresh and Path(a.results).is_file():
     try:
@@ -149,7 +158,6 @@ done = {(r["model"], r["seed"]) for r in rows
 def save_rows():
     Path(a.results).write_text(json.dumps(rows, indent=2))
 
-# ---- train ----
 for name in models:
     d, l = shapes[name]
     for seed in seeds:
@@ -159,7 +167,7 @@ for name in models:
         seed_everything(seed)
         m = build(name, d, l).to(dev)
         opt = torch.optim.AdamW(m.parameters(), lr=3e-4, weight_decay=0.02)
-        scaler = torch.amp.GradScaler("cuda", enabled=(dev.type == "cuda"))
+        scaler = torch.amp.GradScaler("cuda", enabled=(dev.type == "cuda" and USE_SCALER))
         ck = Path(f"checkpoints/{a.tag}/{name}/{seed}"); ck.mkdir(parents=True, exist_ok=True)
         step, best_loss, patience, best_state, history = 0, float("inf"), 0, None, []
 
@@ -181,17 +189,33 @@ for name in models:
 
         log(f"=== {name} seed{seed} D{d} L{l} params{params[name]/1e6:.2f}M ===")
         t0 = time.time()
+        nan_count = 0
         while step < steps and patience < 8:
             m.train()
             for g in opt.param_groups: g["lr"] = lr_at(step)
             idx = np.random.randint(0, len(train_ds), 32)
             b = corrupt(to_dev(collate_amr_batch([train_ds[i] for i in idx], cv, rv)))
-            with torch.amp.autocast("cuda", dtype=torch.float16, enabled=(dev.type == "cuda")):
+            with torch.amp.autocast("cuda", dtype=AMP_DTYPE, enabled=(dev.type == "cuda" and USE_AMP)):
                 logits = m(**b); mask = b["corruption_mask"]
-                loss = F.cross_entropy(logits[mask], b["target_ids"][mask])
-            opt.zero_grad(); scaler.scale(loss).backward(); scaler.unscale_(opt)
-            torch.nn.utils.clip_grad_norm_(m.parameters(), 1.0)
-            scaler.step(opt); scaler.update()
+                loss = F.cross_entropy(logits[mask].float(), b["target_ids"][mask])
+            if not torch.isfinite(loss):
+                nan_count += 1
+                opt.zero_grad(set_to_none=True)
+                step += 1
+                log(f"  [warn] non-finite loss (count {nan_count}) at step {step}")
+                if nan_count >= 20:
+                    log("  ABORT: persistent NaN — stopping this run")
+                    break
+                continue
+            opt.zero_grad()
+            if USE_SCALER:
+                scaler.scale(loss).backward(); scaler.unscale_(opt)
+                torch.nn.utils.clip_grad_norm_(m.parameters(), 1.0)
+                scaler.step(opt); scaler.update()
+            else:
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(m.parameters(), 1.0)
+                opt.step()
             step += 1
             if step % 500 == 0:
                 log(f"  step {step}/{steps} loss {loss.item():.3f} lr {lr_at(step):.2e}")
@@ -211,23 +235,23 @@ for name in models:
                             "scaler": scaler.state_dict(), "step": step,
                             "best_loss": best_loss, "patience": patience,
                             "history": history, "steps_total": steps}, ck / "last.pt")
-                save_rows()  # checkpoint the results file too
-
+                save_rows()
         secs = time.time() - t0
         if best_state is not None: m.load_state_dict(best_state)
         ol, oa = evaluate(m, val_g)
         per = {k: evaluate(m, gs) for k, gs in buckets.items()}
         rows.append(dict(model=name, seed=seed, steps=steps, leak_fix=LEAK_FIX,
-                         d_model=d, layers=l, params=params[name],
-                         train_seconds=round(secs, 1), history=history,
-                         overall_loss=ol, overall_acc=oa,
+                         precision=a.precision, d_model=d, layers=l,
+                         params=params[name], train_seconds=round(secs, 1),
+                         history=history, overall_loss=ol, overall_acc=oa,
                          **{f"{k}_acc": v[1] for k, v in per.items()},
                          **{f"{k}_loss": v[0] for k, v in per.items()}))
-        save_rows()   # ← প্রতিটি run শেষ হলেই save
+        save_rows()
         log(f"DONE {name} seed{seed} loss {ol:.3f} acc {oa:.3f} ({secs/60:.1f} min)")
 
 Path(a.meta).write_text(json.dumps(
     dict(target_params=target, shapes=shapes, params=params, leak_fix=LEAK_FIX,
+         precision=a.precision,
          bucket_sizes={k: len(v) for k, v in buckets.items()},
          seeds=seeds, steps=steps), indent=2))
 
