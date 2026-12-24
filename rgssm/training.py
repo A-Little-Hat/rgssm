@@ -605,6 +605,12 @@ class RGSSMTrainer:
                 )
                 batch["concept_ids"] = corrupted
                 batch["corruption_mask"] = corruption_mask
+                
+                # prevent morpheme leak: hide original spelling/sense where concept was replaced
+                changed = corrupted != batch["target_ids"]
+                for _k in ("concept_ngram_ids", "concept_ngram_lens", "concept_sense_ids"):
+                    if _k in batch:
+                        batch[_k][changed] = 0
 
             # Unfreeze backbone if threshold reached
             if (
@@ -831,6 +837,12 @@ class RGSSMTrainer:
                     )
                     batch["concept_ids"] = corrupted
                     batch["corruption_mask"] = corruption_mask
+                    
+                    # prevent morpheme leak: hide original spelling/sense where concept was replaced
+                    changed = corrupted != batch["target_ids"]
+                    for _k in ("concept_ngram_ids", "concept_ngram_lens", "concept_sense_ids"):
+                        if _k in batch:
+                            batch[_k][changed] = 0
 
                 metrics = eval_step(
                     self.model,

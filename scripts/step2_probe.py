@@ -33,7 +33,11 @@ a = ap.parse_args()
 
 seeds  = [42] if a.smoke else [42, 43, 44, 45, 46][:a.seeds]
 steps  = 150 if a.smoke else a.steps
-models = ["rgssm_C", "gt"] if a.smoke else ["rgssm_A", "rgssm_B", "rgssm_C", "gcn", "gat", "gt"]
+models = (
+    ["rgssm_C", "gt"]
+    if a.smoke
+    else ["rgssm_A", "rgssm_B", "rgssm_C", "gcn", "gat", "gt"][::-1]
+)
 dev = get_device()
 
 # ---- corpus: SST-2 graphs as a self-supervised denoising corpus ----
@@ -86,21 +90,52 @@ print("bucket sizes:", {k: len(v) for k, v in buckets.items()})
 
 @torch.no_grad()
 def bucket_eval(model, graphs):
+    """Denoising eval on a bucket (leak-free, token-weighted).
+
+    Leak fix: apply_denoising_corruption only replaces concept_ids, but
+    concept_ngram_ids / concept_sense_ids still encode the ORIGINAL concept
+    (its spelling + PropBank sense), and NodeEmbedding feeds those to the model.
+    We zero them wherever the concept was actually replaced, so the answer
+    cannot be read off the input. Unchanged positions (BERT's 10% "keep") are
+    left intact — the concept id is visible there anyway, so no leak.
+
+    Returns (loss, accuracy), weighted by the number of scored tokens.
+    """
     if not graphs:
         return float("nan"), float("nan")
     torch.manual_seed(1234)  # fixed eval corruption -> comparable across models
     ds = AMRDataset(graphs); ds.bind_vocab(cv, rv)
     ld = DataLoader(ds, 32, shuffle=False,
                     collate_fn=lambda s: collate_amr_batch(s, cv, rv))
-    model.eval(); lo, ac = [], []
+    model.eval()
+    tot_w, sum_loss, sum_acc = 0.0, 0.0, 0.0
     for b in ld:
         b = {k: v.to(dev) for k, v in b.items() if torch.is_tensor(v)}
         c, m = apply_denoising_corruption(b["concept_ids"], b["padding_mask"],
                                           mask_idx=cv.mask_idx, vocab_size=len(cv))
-        b["concept_ids"] = c; b["corruption_mask"] = m
+        # ---- morpheme-leak fix ----
+        ref = b.get("target_ids", b["concept_ids"])   # pre-corruption concept ids
+        changed = c != ref
+        for k in ("concept_ngram_ids", "concept_ngram_lens", "concept_sense_ids"):
+            if k in b:
+                b[k][changed] = 0
+        b["concept_ids"] = c
+        b["corruption_mask"] = m
+        # token count for weighting (eval_step falls back to padding_mask if empty)
+        n = int(m.sum().item())
+        if n == 0:
+            n = int(b["padding_mask"].sum().item())
+        if n == 0:
+            continue
         r = eval_step(model, b, use_amp=True, amp_dtype=torch.float16)
-        lo.append(r["loss"]); ac.append(r["accuracy"])
-    return float(np.mean(lo)), float(np.mean(ac))
+        if not (np.isfinite(r["loss"]) and np.isfinite(r["accuracy"])):
+            continue
+        tot_w    += n
+        sum_loss += r["loss"] * n
+        sum_acc  += r["accuracy"] * n
+    if tot_w == 0:
+        return float("nan"), float("nan")
+    return float(sum_loss / tot_w), float(sum_acc / tot_w)
 
 # ---- train + evaluate every model x seed ----
 rows = []
@@ -113,7 +148,7 @@ for name in models:
             m, AMRDataset(train_g), AMRDataset(val_g), cv, rv, task="denoising",
             batch_size=32, lr=3e-4, weight_decay=0.02,
             warmup_steps=min(200, max(1, steps // 5)), max_steps=steps,
-            eval_every=max(50, steps // 10), patience=8,
+            eval_every=max(50, steps // 10), patience=5,
             use_amp=True, amp_dtype="fp16", label_smoothing=0.0,
             use_rdrop=False, dropedge=0.05, use_ema=False,
             checkpoint_dir=f"checkpoints/probe/{name}/{seed}", log_every=1000)
