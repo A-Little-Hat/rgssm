@@ -1,0 +1,41 @@
+[
+  {
+    "model": "rgssm_C_nc",
+    "seed": 42,
+    "steps": 100,
+    "leak_fix": true,
+    "precision": "bf16",
+    "d_model": 192,
+    "layers": 3,
+    "params": 10966782,
+    "train_seconds": 59.0,
+    "history": [
+      {
+        "step": 50,
+        "loss": 9.53523029599871,
+        "acc": 0.0
+      },
+      {
+        "step": 100,
+        "loss": 9.300310475485665,
+        "acc": 0.03266692923248878
+      }
+    ],
+    "overall_loss": 9.300307852881295,
+    "overall_acc": 0.03266692923248878,
+    "reentrancy_1_acc": 0.03525790688581765,
+    "dep_short_acc": 0.0366943817247044,
+    "reentrancy_0_acc": 0.054369029588997364,
+    "reentrancy_3plus_acc": 0.031357844546437266,
+    "dep_medium_acc": 0.030161926413283628,
+    "reentrancy_2_acc": 0.0374131272546947,
+    "dep_long_acc": 0.0,
+    "reentrancy_1_loss": 9.25523066520691,
+    "dep_short_loss": 9.285494457591664,
+    "reentrancy_0_loss": 9.298872470855713,
+    "reentrancy_3plus_loss": 9.305075359344482,
+    "dep_medium_loss": 9.296986187205595,
+    "reentrancy_2_loss": 9.26557970046997,
+    "dep_long_loss": 9.225114822387695
+  }
+]

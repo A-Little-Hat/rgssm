@@ -1,0 +1,14 @@
+[18:04:01] ============================================================
+[18:04:01] START tag=nc_check steps=100 seeds=[42] models=['rgssm_C_nc'] leak_fix=True precision=bf16
+[18:04:42] corpus train=67349 val=872 vocab=(14253,102)
+[18:04:42] target 11.20M | shapes {'rgssm_C_nc': (192, 3)}
+[18:04:43] bucket sizes: {'reentrancy_1': 252, 'dep_short': 341, 'reentrancy_0': 117, 'reentrancy_3plus': 314, 'dep_medium': 530, 'reentrancy_2': 189, 'dep_long': 1}
+[18:04:44] === rgssm_C_nc seed42 D192 L3 params10.97M ===
+[18:05:14]   [eval 50] val loss 9.5352 acc 0.0000
+[18:05:14]     new best (loss 9.5352)
+[18:05:43]   [eval 100] val loss 9.3003 acc 0.0327
+[18:05:43]     new best (loss 9.3003)
+[18:05:52] DONE rgssm_C_nc seed42 loss 9.300 acc 0.033 (1.0 min)
+[18:05:52] === overall (mean +/- std) ===
+[18:05:52] rgssm_C_nc acc 0.0327 +/- 0.0000 | loss 9.3003 | params 10.97M | n=1
+[18:05:52] done

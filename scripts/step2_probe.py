@@ -40,6 +40,7 @@ ap.add_argument("--tag", default="probe")
 ap.add_argument("--fresh", action="store_true")
 ap.add_argument("--no-leak-fix", action="store_true")
 ap.add_argument("--precision", default="bf16", choices=["bf16", "fp16", "fp32"])
+ap.add_argument("--compare-to", default=None, help="previous results json")
 a = ap.parse_args()
 
 seeds  = [42] if a.smoke else [42, 43, 44, 45, 46][:a.seeds]
@@ -79,7 +80,11 @@ def build(name, d, l):
     kw = dict(vocab_size=len(cv), num_relations=len(rv), task="denoising",
               d_model=d, n_layers=l, dropout=0.2)
     if name.startswith("rgssm"):
-        return build_rgssm(stage=name[-1], graph_readout="mean", **kw)
+        parts = name.split("_")          # ["rgssm", "C"] বা ["rgssm", "C", "nc"]
+        stage = parts[1]
+        if "nc" in parts[2:]:            # nc = no relational composer
+            kw["use_relational_composer"] = False
+        return build_rgssm(stage=stage, graph_readout="mean", **kw)
     if name in ("gcn", "gat"):
         return build_gnn_baseline(gnn_type=name, n_heads=4, **kw)
     return build_graph_transformer_baseline(n_heads=4, **kw)
@@ -269,4 +274,18 @@ if "rgssm_C" in agg and "rgssm_B" in agg:
         c = np.mean([r[f"{k}_acc"] for r in agg["rgssm_C"]])
         b = np.mean([r[f"{k}_acc"] for r in agg["rgssm_B"]])
         log(f"{k:18s} (n={len(buckets[k]):3d})  C-B = {c-b:+.4f}")
+
+if a.compare_to and Path(a.compare_to).is_file():
+    prev = json.loads(Path(a.compare_to).read_text())
+    pa = collections.defaultdict(list)
+    for r in prev:
+        if r.get("steps") == steps:
+            pa[r["model"]].append(r["overall_acc"])
+    log(f"=== delta vs {a.compare_to} ===")
+    for name, rs in agg.items():
+        cur = np.mean([r["overall_acc"] for r in rs])
+        for pn, pv in pa.items():
+            log(f"  {name} − {pn:8s} = {cur - np.mean(pv):+.4f}")
+
+            
 log("done")

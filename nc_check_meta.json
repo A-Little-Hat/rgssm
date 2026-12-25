@@ -1,0 +1,27 @@
+{
+  "target_params": 11198070,
+  "shapes": {
+    "rgssm_C_nc": [
+      192,
+      3
+    ]
+  },
+  "params": {
+    "rgssm_C_nc": 10966782
+  },
+  "leak_fix": true,
+  "precision": "bf16",
+  "bucket_sizes": {
+    "reentrancy_1": 252,
+    "dep_short": 341,
+    "reentrancy_0": 117,
+    "reentrancy_3plus": 314,
+    "dep_medium": 530,
+    "reentrancy_2": 189,
+    "dep_long": 1
+  },
+  "seeds": [
+    42
+  ],
+  "steps": 100
+}
