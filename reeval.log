@@ -61,3 +61,79 @@
 [15:06:02] noise floor (|control|) = 0.32 pts; max reentrant gain = 1.36 pts
 [15:06:02] VERDICT: reentrant gain exceeds control noise — investigate further ✅
 [15:06:02] saved reeval_all.json ; done
+[17:01:53] ================================================================
+[17:01:53] REEVAL v2 | precision=fp32 leak_fix=True seed=1234
+[17:01:53] vocab from cache: 14253 concepts, 102 relations
+[17:01:55] val graphs=872
+[17:01:55] root-reentrancy split: {'root_reentrant': 93, 'no_reentrant': 117, 'nonroot_reentrant': 662}
+[17:01:55] shared corruption: 28 batches, 1687 masked positions
+[17:01:55] bucket sizes (graphs / masked): reentrancy_0=117/105, reentrancy_1=252/318, reentrancy_2=189/372, reentrancy_3plus=314/892, dep_short=341/385, dep_medium=530/1299, dep_long=1/3, no_reentrant=117/105, root_reentrant=93/169, nonroot_reentrant=662/1413
+[17:01:55] === run tag=probe_bf16 file=probe_bf16.json (18 entries) ===
+[17:01:56]   rgssm_A      seed42 micro-acc 0.2484 loss 5.3917 (n=1687)
+[17:01:57]   rgssm_A      seed43 micro-acc 0.2496 loss 5.4031 (n=1687)
+[17:01:58]   rgssm_A      seed44 micro-acc 0.2525 loss 5.3727 (n=1687)
+[17:01:59]   rgssm_B      seed42 micro-acc 0.2828 loss 5.1052 (n=1687)
+[17:02:01]   rgssm_B      seed43 micro-acc 0.2750 loss 5.1329 (n=1687)
+[17:02:02]   rgssm_B      seed44 micro-acc 0.2656 loss 5.2215 (n=1687)
+[17:02:04]   rgssm_C      seed42 micro-acc 0.2810 loss 5.1401 (n=1687)
+[17:02:05]   rgssm_C      seed43 micro-acc 0.2816 loss 5.1027 (n=1687)
+[17:02:06]   rgssm_C      seed44 micro-acc 0.2810 loss 5.1388 (n=1687)
+[17:02:07]   gcn          seed42 micro-acc 0.2134 loss 5.9652 (n=1687)
+[17:02:07]   gcn          seed43 micro-acc 0.2075 loss 5.9238 (n=1687)
+[17:02:07]   gcn          seed44 micro-acc 0.2098 loss 5.9169 (n=1687)
+[17:02:08]   gat          seed42 micro-acc 0.2187 loss 5.9744 (n=1687)
+[17:02:08]   gat          seed43 micro-acc 0.2199 loss 5.9357 (n=1687)
+[17:02:08]   gat          seed44 micro-acc 0.2170 loss 5.9134 (n=1687)
+[17:02:09]   gt           seed42 micro-acc 0.2134 loss 5.9183 (n=1687)
+[17:02:09]   gt           seed43 micro-acc 0.2193 loss 5.9141 (n=1687)
+[17:02:10]   gt           seed44 micro-acc 0.2164 loss 5.8706 (n=1687)
+[17:02:10] === run tag=probe_nc file=probe_nc.json (3 entries) ===
+[17:02:11]   rgssm_C_nc   seed42 micro-acc 0.2235 loss 5.8321 (n=1687)
+[17:02:13]   rgssm_C_nc   seed43 micro-acc 0.2193 loss 5.8567 (n=1687)
+[17:02:14]   rgssm_C_nc   seed44 micro-acc 0.2187 loss 5.8384 (n=1687)
+[17:02:14] additivity (overall == sum of buckets, all 3 axes): OK ✅
+[17:02:14] === MAIN TABLE (micro-average, mean ± std over seeds) ===
+[17:02:14] rgssm_C      acc 0.2812 ± 0.0003 | loss 5.1272 | params 11.20M | n=3
+[17:02:14] rgssm_B      acc 0.2745 ± 0.0070 | loss 5.1532 | params 11.17M | n=3
+[17:02:14] rgssm_A      acc 0.2501 ± 0.0017 | loss 5.3892 | params 8.80M | n=3
+[17:02:14] rgssm_C_nc   acc 0.2205 ± 0.0021 | loss 5.8424 | params 10.97M | n=3
+[17:02:14] gat          acc 0.2185 ± 0.0012 | loss 5.9412 | params 11.26M | n=3
+[17:02:14] gt           acc 0.2164 ± 0.0024 | loss 5.9010 | params 11.10M | n=3
+[17:02:14] gcn          acc 0.2102 ± 0.0024 | loss 5.9353 | params 11.26M | n=3
+[17:02:14] === BUCKET ACCURACY (micro) ===
+[17:02:14] bucket               n_g  n_msk       rgssm_A      rgssm_B      rgssm_C          gcn          gat           gt   rgssm_C_nc
+[17:02:14] reentrancy_0         117    105        0.1873       0.2317       0.2349       0.1714       0.1683       0.1746       0.1746
+[17:02:14] reentrancy_1         252    318        0.2495       0.2621       0.2757       0.2023       0.2285       0.2117       0.2201
+[17:02:14] reentrancy_2         189    372        0.2661       0.2814       0.2876       0.2384       0.2392       0.2321       0.2330
+[17:02:14] reentrancy_3plus     314    892        0.2511       0.2810       0.2859       0.2059       0.2123       0.2164       0.2209
+[17:02:14] dep_short            341    385        0.1879       0.2069       0.2139       0.1593       0.1680       0.1567       0.1662
+[17:02:14] dep_medium           530   1299        0.2692       0.2948       0.3018       0.2258       0.2340       0.2345       0.2371
+[17:02:14] dep_long               1      3        0.0000       0.1111       0.0000       0.0000       0.0000       0.0000       0.0000
+[17:02:14] no_reentrant         117    105        0.1873       0.2317       0.2349       0.1714       0.1683       0.1746       0.1746
+[17:02:14] root_reentrant        93    169        0.2130       0.2426       0.2485       0.1696       0.1716       0.1736       0.1755
+[17:02:14] nonroot_reentrant    662   1413        0.2593       0.2814       0.2885       0.2180       0.2279       0.2246       0.2293
+[17:02:14] === PAIRED COMPARISONS (overall, per-seed) ===
+[17:02:15] rgssm_C − rgssm_B: +0.67 pts | 2/3 positive | t=1.35 p=0.3086
+[17:02:15] rgssm_B − rgssm_A: +2.43 pts | 3/3 positive | t=3.93 p=0.0591
+[17:02:15] rgssm_C − rgssm_C_nc: +6.07 pts | 3/3 positive | t=38.37 p=0.0007
+[17:02:15] rgssm_C − gt: +6.48 pts | 3/3 positive | t=42.00 p=0.0006
+[17:02:15] rgssm_C_nc − gt: +0.41 pts | 2/3 positive | t=1.36 p=0.3058
+[17:02:15] rgssm_C − gcn: +7.09 pts | 3/3 positive | t=37.63 p=0.0007
+[17:02:15] rgssm_C − gat: +6.26 pts | 3/3 positive | t=87.92 p=0.0001
+[17:02:15] === EXPLORATORY: (C − B) per reentrancy/dependency bucket ===
+[17:02:15] reentrancy_0       +0.32 pts | 2/3 | std 3.85 | p=0.8995
+[17:02:15] reentrancy_1       +1.36 pts | 3/3 | std 0.48 | p=0.0390
+[17:02:15] reentrancy_2       +0.63 pts | 2/3 | std 1.12 | p=0.4341
+[17:02:15] reentrancy_3plus   +0.49 pts | 2/3 | std 1.29 | p=0.5824
+[17:02:15] dep_short          +0.69 pts | 2/3 | std 1.05 | p=0.3715
+[17:02:15] dep_medium         +0.69 pts | 2/3 | std 1.11 | p=0.3928
+[17:02:15] dep_long           -11.11 pts | 0/3 | std 19.25 | p=0.4226
+[17:02:15] Holm-adjusted p (exploratory scan, m=7): reentrancy_1=0.2731, dep_short=1.0000, dep_medium=1.0000, dep_long=1.0000, reentrancy_2=1.0000, reentrancy_3plus=1.0000, reentrancy_0=1.0000
+[17:02:15] === PRIMARY (PRE-SPECIFIED): (C − B) by root-reentrancy ===
+[17:02:15] no_reentrant       n_g= 117 n_msk= 105 | +0.32 pts | 2/3 | std 3.85 | p=0.8995   <- CONTROL  (bias == 0)
+[17:02:15] root_reentrant     n_g=  93 n_msk= 169 | +0.59 pts | 2/3 | std 1.78 | p=0.6220   <- TREATMENT(bias = only parent-info source)
+[17:02:15] nonroot_reentrant  n_g= 662 n_msk=1413 | +0.71 pts | 2/3 | std 0.75 | p=0.2434   <- COMPARE  (Order B already gives alt entry)
+[17:02:15] noise floor |control| = 0.32 pts
+[17:02:15] treatment +0.59 vs comparison +0.71 pts
+[17:02:15] VERDICT: not localised — mechanism unproven ❌
+[17:02:15] saved reeval_root.json ; done
