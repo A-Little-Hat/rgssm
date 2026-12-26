@@ -1,0 +1,63 @@
+[15:05:36] vocab built: 14253 concepts, 102 relations
+[15:05:38] val graphs=872
+[15:05:39] shared corruption: 28 batches, 1687 masked positions, leak_fix=True
+[15:05:39] === run tag=probe_bf16 file=probe_bf16.json (18 entries) ===
+[15:05:40]   rgssm_A      seed42 micro-acc 0.2484 loss 5.3917 (n=1687)
+[15:05:41]   rgssm_A      seed43 micro-acc 0.2496 loss 5.4031 (n=1687)
+[15:05:42]   rgssm_A      seed44 micro-acc 0.2525 loss 5.3727 (n=1687)
+[15:05:43]   rgssm_B      seed42 micro-acc 0.2828 loss 5.1052 (n=1687)
+[15:05:45]   rgssm_B      seed43 micro-acc 0.2750 loss 5.1329 (n=1687)
+[15:05:46]   rgssm_B      seed44 micro-acc 0.2656 loss 5.2215 (n=1687)
+[15:05:47]   rgssm_C      seed42 micro-acc 0.2810 loss 5.1401 (n=1687)
+[15:05:49]   rgssm_C      seed43 micro-acc 0.2816 loss 5.1027 (n=1687)
+[15:05:50]   rgssm_C      seed44 micro-acc 0.2810 loss 5.1388 (n=1687)
+[15:05:51]   gcn          seed42 micro-acc 0.2134 loss 5.9652 (n=1687)
+[15:05:51]   gcn          seed43 micro-acc 0.2075 loss 5.9238 (n=1687)
+[15:05:51]   gcn          seed44 micro-acc 0.2098 loss 5.9169 (n=1687)
+[15:05:52]   gat          seed42 micro-acc 0.2187 loss 5.9744 (n=1687)
+[15:05:52]   gat          seed43 micro-acc 0.2199 loss 5.9357 (n=1687)
+[15:05:52]   gat          seed44 micro-acc 0.2170 loss 5.9134 (n=1687)
+[15:05:53]   gt           seed42 micro-acc 0.2134 loss 5.9183 (n=1687)
+[15:05:53]   gt           seed43 micro-acc 0.2193 loss 5.9141 (n=1687)
+[15:05:54]   gt           seed44 micro-acc 0.2164 loss 5.8706 (n=1687)
+[15:05:54] === run tag=probe_nc file=probe_nc.json (3 entries) ===
+[15:05:55]   rgssm_C_nc   seed42 micro-acc 0.2235 loss 5.8321 (n=1687)
+[15:05:57]   rgssm_C_nc   seed43 micro-acc 0.2193 loss 5.8567 (n=1687)
+[15:05:58]   rgssm_C_nc   seed44 micro-acc 0.2187 loss 5.8384 (n=1687)
+[15:05:58] additivity (overall == sum of buckets): OK ✅
+[15:05:58] === MAIN TABLE (micro-average, mean ± std over seeds) ===
+[15:05:58] rgssm_C      acc 0.2812 ± 0.0003 | loss 5.1272 | params 11.20M | n=3
+[15:05:58] rgssm_B      acc 0.2745 ± 0.0070 | loss 5.1532 | params 11.17M | n=3
+[15:05:58] rgssm_A      acc 0.2501 ± 0.0017 | loss 5.3892 | params 8.80M | n=3
+[15:05:58] rgssm_C_nc   acc 0.2205 ± 0.0021 | loss 5.8424 | params 10.97M | n=3
+[15:05:58] gat          acc 0.2185 ± 0.0012 | loss 5.9412 | params 11.26M | n=3
+[15:05:58] gt           acc 0.2164 ± 0.0024 | loss 5.9010 | params 11.10M | n=3
+[15:05:58] gcn          acc 0.2102 ± 0.0024 | loss 5.9353 | params 11.26M | n=3
+[15:05:58] === BUCKET ACCURACY (micro) ===
+[15:05:58] bucket            n_g        rgssm_A      rgssm_B      rgssm_C          gcn          gat           gt   rgssm_C_nc
+[15:05:58] reentrancy_0      117         0.1873       0.2317       0.2349       0.1714       0.1683       0.1746       0.1746
+[15:05:58] reentrancy_1      252         0.2495       0.2621       0.2757       0.2023       0.2285       0.2117       0.2201
+[15:05:58] reentrancy_2      189         0.2661       0.2814       0.2876       0.2384       0.2392       0.2321       0.2330
+[15:05:58] reentrancy_3plus  314         0.2511       0.2810       0.2859       0.2059       0.2123       0.2164       0.2209
+[15:05:58] dep_short         341         0.1879       0.2069       0.2139       0.1593       0.1680       0.1567       0.1662
+[15:05:58] dep_medium        530         0.2692       0.2948       0.3018       0.2258       0.2340       0.2345       0.2371
+[15:05:58] dep_long            1         0.0000       0.1111       0.0000       0.0000       0.0000       0.0000       0.0000
+[15:05:58] === PAIRED COMPARISONS (overall, per-seed) ===
+[15:06:02] rgssm_C − rgssm_B: +0.67 pts | seeds 2/3 positive | t=1.35 p=0.3086
+[15:06:02] rgssm_B − rgssm_A: +2.43 pts | seeds 3/3 positive | t=3.93 p=0.0591
+[15:06:02] rgssm_C − rgssm_C_nc: +6.07 pts | seeds 3/3 positive | t=38.37 p=0.0007
+[15:06:02] rgssm_C − gt: +6.48 pts | seeds 3/3 positive | t=42.00 p=0.0006
+[15:06:02] rgssm_C_nc − gt: +0.41 pts | seeds 2/3 positive | t=1.36 p=0.3058
+[15:06:02] rgssm_C − gcn: +7.09 pts | seeds 3/3 positive | t=37.63 p=0.0007
+[15:06:02] rgssm_C − gat: +6.26 pts | seeds 3/3 positive | t=87.92 p=0.0001
+[15:06:02] === RQ2 SIGNATURE TEST: (C − B) per bucket ===
+[15:06:02] reentrancy_0     +0.32 pts | 2/3 positive | std 3.85  <-- NEGATIVE CONTROL (bias == 0 here)
+[15:06:02] reentrancy_1     +1.36 pts | 3/3 positive | std 0.48
+[15:06:02] reentrancy_2     +0.63 pts | 2/3 positive | std 1.12
+[15:06:02] reentrancy_3plus +0.49 pts | 2/3 positive | std 1.29
+[15:06:02] dep_short        +0.69 pts | 2/3 positive | std 1.05
+[15:06:02] dep_medium       +0.69 pts | 2/3 positive | std 1.11
+[15:06:02] dep_long         -11.11 pts | 0/3 positive | std 19.25
+[15:06:02] noise floor (|control|) = 0.32 pts; max reentrant gain = 1.36 pts
+[15:06:02] VERDICT: reentrant gain exceeds control noise — investigate further ✅
+[15:06:02] saved reeval_all.json ; done
