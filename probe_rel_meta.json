@@ -1,0 +1,25 @@
+{
+  "target_params": 11198070,
+  "shapes": {
+    "rgcn": [
+      288,
+      2
+    ],
+    "relgt": [
+      192,
+      10
+    ]
+  },
+  "params": {
+    "rgcn": 11206589,
+    "relgt": 11103677
+  },
+  "leak_fix": true,
+  "precision": "bf16",
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "steps": 15000
+}

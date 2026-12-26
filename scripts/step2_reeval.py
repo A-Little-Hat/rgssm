@@ -34,6 +34,7 @@ from rgssm.models import build_rgssm
 from rgssm.baselines import build_gnn_baseline, build_graph_transformer_baseline
 from rgssm.evaluation import classify_reentrancy, classify_dependency
 from rgssm.utils import get_device
+from rgssm.relbaselines import build_rel_baseline, build_relation_matrix
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--run", action="append", default=[],
@@ -105,6 +106,8 @@ def build_cached_batches():
         orig = b["concept_ids"].clone()
         c, m = apply_denoising_corruption(b["concept_ids"], b["padding_mask"],
                                           mask_idx=cv.mask_idx, vocab_size=len(cv))
+        b["relation_matrix"] = build_relation_matrix([ds[i] for i in rows], rv,
+                                                     b["concept_ids"].shape[1])
         b["concept_ids"] = c; b["corruption_mask"] = m
         if LEAK_FIX:
             changed = c != orig
@@ -135,6 +138,8 @@ log("bucket sizes (graphs / masked): " +
 def build(name, d, l):
     kw = dict(vocab_size=len(cv), num_relations=len(rv), task="denoising",
               d_model=d, n_layers=l, dropout=0.2)
+    if name in ("rgcn", "relgt"):
+        return build_rel_baseline(name, len(cv), len(rv), d, l, task="denoising", dropout=0.2)
     if name.startswith("rgssm"):
         nc = name.endswith("_nc")
         stage = name.replace("rgssm_", "").replace("_nc", "")

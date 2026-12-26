@@ -1,0 +1,3171 @@
+{
+  "protocol": {
+    "leak_fix": true,
+    "precision": "fp32",
+    "corruption_seed": 1234,
+    "masked_positions": 1687,
+    "additivity_ok": true
+  },
+  "bucket_graphs": {
+    "reentrancy_0": 117,
+    "reentrancy_1": 252,
+    "reentrancy_2": 189,
+    "reentrancy_3plus": 314,
+    "dep_short": 341,
+    "dep_medium": 530,
+    "dep_long": 1,
+    "no_reentrant": 117,
+    "root_reentrant": 93,
+    "nonroot_reentrant": 662
+  },
+  "bucket_masked": {
+    "reentrancy_0": 105,
+    "reentrancy_1": 318,
+    "reentrancy_2": 372,
+    "reentrancy_3plus": 892,
+    "dep_short": 385,
+    "dep_medium": 1299,
+    "dep_long": 3,
+    "no_reentrant": 105,
+    "root_reentrant": 169,
+    "nonroot_reentrant": 1413
+  },
+  "per_run": [
+    {
+      "correct": 419,
+      "total": 1687,
+      "acc": 0.24836988737403676,
+      "loss": 5.391729529406651,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 76,
+          "total": 318,
+          "acc": 0.2389937106918239,
+          "loss": 5.236271573336355
+        },
+        "dep_short": {
+          "correct": 73,
+          "total": 385,
+          "acc": 0.18961038961038962,
+          "loss": 5.778851707968554
+        },
+        "root_reentrant": {
+          "correct": 38,
+          "total": 169,
+          "acc": 0.22485207100591717,
+          "loss": 5.538895971059094
+        },
+        "reentrancy_0": {
+          "correct": 20,
+          "total": 105,
+          "acc": 0.19047619047619047,
+          "loss": 6.1564400312446415
+        },
+        "no_reentrant": {
+          "correct": 20,
+          "total": 105,
+          "acc": 0.19047619047619047,
+          "loss": 6.1564400312446415
+        },
+        "reentrancy_3plus": {
+          "correct": 223,
+          "total": 892,
+          "acc": 0.25,
+          "loss": 5.379899370820975
+        },
+        "dep_medium": {
+          "correct": 346,
+          "total": 1299,
+          "acc": 0.2663587374903772,
+          "loss": 5.273809276960239
+        },
+        "nonroot_reentrant": {
+          "correct": 361,
+          "total": 1413,
+          "acc": 0.25548478414720455,
+          "loss": 5.31730226024016
+        },
+        "reentrancy_2": {
+          "correct": 100,
+          "total": 372,
+          "acc": 0.26881720430107525,
+          "loss": 5.337142241223284
+        },
+        "dep_long": {
+          "correct": 0,
+          "total": 3,
+          "acc": 0.0,
+          "loss": 6.770519256591797
+        }
+      },
+      "model": "rgssm_A",
+      "seed": 42,
+      "tag": "probe_bf16",
+      "d_model": 192,
+      "layers": 3,
+      "params": 8802118
+    },
+    {
+      "correct": 421,
+      "total": 1687,
+      "acc": 0.24955542382928275,
+      "loss": 5.403093999586973,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 82,
+          "total": 318,
+          "acc": 0.2578616352201258,
+          "loss": 5.197079291986329
+        },
+        "dep_short": {
+          "correct": 70,
+          "total": 385,
+          "acc": 0.18181818181818182,
+          "loss": 5.7115124087040074
+        },
+        "root_reentrant": {
+          "correct": 34,
+          "total": 169,
+          "acc": 0.20118343195266272,
+          "loss": 5.522325218627615
+        },
+        "reentrancy_0": {
+          "correct": 20,
+          "total": 105,
+          "acc": 0.19047619047619047,
+          "loss": 5.956268777174964
+        },
+        "no_reentrant": {
+          "correct": 20,
+          "total": 105,
+          "acc": 0.19047619047619047,
+          "loss": 5.956268777174964
+        },
+        "reentrancy_3plus": {
+          "correct": 224,
+          "total": 892,
+          "acc": 0.25112107623318386,
+          "loss": 5.410463531700089
+        },
+        "dep_medium": {
+          "correct": 351,
+          "total": 1299,
+          "acc": 0.2702078521939954,
+          "loss": 5.3097787572455895
+        },
+        "nonroot_reentrant": {
+          "correct": 367,
+          "total": 1413,
+          "acc": 0.2597310686482661,
+          "loss": 5.347727101027449
+        },
+        "reentrancy_2": {
+          "correct": 95,
+          "total": 372,
+          "acc": 0.2553763440860215,
+          "loss": 5.4053942757304325
+        },
+        "dep_long": {
+          "correct": 0,
+          "total": 3,
+          "acc": 0.0,
+          "loss": 6.228231430053711
+        }
+      },
+      "model": "rgssm_A",
+      "seed": 43,
+      "tag": "probe_bf16",
+      "d_model": 192,
+      "layers": 3,
+      "params": 8802118
+    },
+    {
+      "correct": 426,
+      "total": 1687,
+      "acc": 0.25251926496739774,
+      "loss": 5.372650033747334,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 80,
+          "total": 318,
+          "acc": 0.25157232704402516,
+          "loss": 5.235363359751221
+        },
+        "dep_short": {
+          "correct": 74,
+          "total": 385,
+          "acc": 0.19220779220779222,
+          "loss": 5.768110565545719
+        },
+        "root_reentrant": {
+          "correct": 36,
+          "total": 169,
+          "acc": 0.21301775147928995,
+          "loss": 5.51729453685721
+        },
+        "reentrancy_0": {
+          "correct": 19,
+          "total": 105,
+          "acc": 0.18095238095238095,
+          "loss": 6.054935670892397
+        },
+        "no_reentrant": {
+          "correct": 19,
+          "total": 105,
+          "acc": 0.18095238095238095,
+          "loss": 6.054935670892397
+        },
+        "reentrancy_3plus": {
+          "correct": 225,
+          "total": 892,
+          "acc": 0.2522421524663677,
+          "loss": 5.373291437272075
+        },
+        "dep_medium": {
+          "correct": 352,
+          "total": 1299,
+          "acc": 0.270977675134719,
+          "loss": 5.252671039417337
+        },
+        "nonroot_reentrant": {
+          "correct": 371,
+          "total": 1413,
+          "acc": 0.2625619249823071,
+          "loss": 5.304649387656888
+        },
+        "reentrancy_2": {
+          "correct": 102,
+          "total": 372,
+          "acc": 0.27419354838709675,
+          "loss": 5.2958893845174
+        },
+        "dep_long": {
+          "correct": 0,
+          "total": 3,
+          "acc": 0.0,
+          "loss": 6.572786331176758
+        }
+      },
+      "model": "rgssm_A",
+      "seed": 44,
+      "tag": "probe_bf16",
+      "d_model": 192,
+      "layers": 3,
+      "params": 8802118
+    },
+    {
+      "correct": 477,
+      "total": 1687,
+      "acc": 0.2827504445761707,
+      "loss": 5.10524110223044,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 87,
+          "total": 318,
+          "acc": 0.27358490566037735,
+          "loss": 5.011966773278383
+        },
+        "dep_short": {
+          "correct": 82,
+          "total": 385,
+          "acc": 0.21298701298701297,
+          "loss": 5.450687589228184
+        },
+        "root_reentrant": {
+          "correct": 42,
+          "total": 169,
+          "acc": 0.2485207100591716,
+          "loss": 5.160122970460788
+        },
+        "reentrancy_0": {
+          "correct": 25,
+          "total": 105,
+          "acc": 0.23809523809523808,
+          "loss": 5.692081456114205
+        },
+        "no_reentrant": {
+          "correct": 25,
+          "total": 105,
+          "acc": 0.23809523809523808,
+          "loss": 5.692081456114205
+        },
+        "reentrancy_3plus": {
+          "correct": 259,
+          "total": 892,
+          "acc": 0.29035874439461884,
+          "loss": 5.091573048105076
+        },
+        "dep_medium": {
+          "correct": 394,
+          "total": 1299,
+          "acc": 0.30331023864511164,
+          "loss": 4.999330169713942
+        },
+        "nonroot_reentrant": {
+          "correct": 410,
+          "total": 1413,
+          "acc": 0.29016277423920733,
+          "loss": 5.0550689345809525
+        },
+        "reentrancy_2": {
+          "correct": 106,
+          "total": 372,
+          "acc": 0.2849462365591398,
+          "loss": 5.052109123006738
+        },
+        "dep_long": {
+          "correct": 1,
+          "total": 3,
+          "acc": 0.3333333333333333,
+          "loss": 6.632375717163086
+        }
+      },
+      "model": "rgssm_B",
+      "seed": 42,
+      "tag": "probe_bf16",
+      "d_model": 192,
+      "layers": 3,
+      "params": 11165830
+    },
+    {
+      "correct": 464,
+      "total": 1687,
+      "acc": 0.27504445761707175,
+      "loss": 5.132894434002007,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 82,
+          "total": 318,
+          "acc": 0.2578616352201258,
+          "loss": 5.093728759445865
+        },
+        "dep_short": {
+          "correct": 81,
+          "total": 385,
+          "acc": 0.21038961038961038,
+          "loss": 5.528559169407073
+        },
+        "root_reentrant": {
+          "correct": 42,
+          "total": 169,
+          "acc": 0.2485207100591716,
+          "loss": 5.262752115307651
+        },
+        "reentrancy_0": {
+          "correct": 27,
+          "total": 105,
+          "acc": 0.2571428571428571,
+          "loss": 5.737695083261601
+        },
+        "no_reentrant": {
+          "correct": 27,
+          "total": 105,
+          "acc": 0.2571428571428571,
+          "loss": 5.737695083261601
+        },
+        "reentrancy_3plus": {
+          "correct": 249,
+          "total": 892,
+          "acc": 0.27914798206278024,
+          "loss": 5.087469825409085
+        },
+        "dep_medium": {
+          "correct": 383,
+          "total": 1299,
+          "acc": 0.29484218629715164,
+          "loss": 5.012507045892397
+        },
+        "nonroot_reentrant": {
+          "correct": 395,
+          "total": 1413,
+          "acc": 0.2795470629865534,
+          "loss": 5.0724202540211785
+        },
+        "reentrancy_2": {
+          "correct": 106,
+          "total": 372,
+          "acc": 0.2849462365591398,
+          "loss": 5.104586281317821
+        },
+        "dep_long": {
+          "correct": 0,
+          "total": 3,
+          "acc": 0.0,
+          "loss": 6.483659108479817
+        }
+      },
+      "model": "rgssm_B",
+      "seed": 43,
+      "tag": "probe_bf16",
+      "d_model": 192,
+      "layers": 3,
+      "params": 11165830
+    },
+    {
+      "correct": 448,
+      "total": 1687,
+      "acc": 0.26556016597510373,
+      "loss": 5.221475546043588,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 81,
+          "total": 318,
+          "acc": 0.25471698113207547,
+          "loss": 5.173764140178965
+        },
+        "dep_short": {
+          "correct": 76,
+          "total": 385,
+          "acc": 0.1974025974025974,
+          "loss": 5.576870773478145
+        },
+        "root_reentrant": {
+          "correct": 39,
+          "total": 169,
+          "acc": 0.23076923076923078,
+          "loss": 5.2622898960783635
+        },
+        "reentrancy_0": {
+          "correct": 21,
+          "total": 105,
+          "acc": 0.2,
+          "loss": 5.826682201246287
+        },
+        "no_reentrant": {
+          "correct": 21,
+          "total": 105,
+          "acc": 0.2,
+          "loss": 5.826682201246287
+        },
+        "reentrancy_3plus": {
+          "correct": 244,
+          "total": 892,
+          "acc": 0.273542600896861,
+          "loss": 5.1809048570726866
+        },
+        "dep_medium": {
+          "correct": 372,
+          "total": 1299,
+          "acc": 0.2863741339491917,
+          "loss": 5.114471254864185
+        },
+        "nonroot_reentrant": {
+          "correct": 388,
+          "total": 1413,
+          "acc": 0.2745930644019816,
+          "loss": 5.171621105879285
+        },
+        "reentrancy_2": {
+          "correct": 102,
+          "total": 372,
+          "acc": 0.27419354838709675,
+          "loss": 5.188719048276682
+        },
+        "dep_long": {
+          "correct": 0,
+          "total": 3,
+          "acc": 0.0,
+          "loss": 5.945279439290364
+        }
+      },
+      "model": "rgssm_B",
+      "seed": 44,
+      "tag": "probe_bf16",
+      "d_model": 192,
+      "layers": 3,
+      "params": 11165830
+    },
+    {
+      "correct": 474,
+      "total": 1687,
+      "acc": 0.2809721398933017,
+      "loss": 5.140111164847075,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 93,
+          "total": 318,
+          "acc": 0.29245283018867924,
+          "loss": 4.9883104083962495
+        },
+        "dep_short": {
+          "correct": 87,
+          "total": 385,
+          "acc": 0.22597402597402597,
+          "loss": 5.47210725172602
+        },
+        "root_reentrant": {
+          "correct": 40,
+          "total": 169,
+          "acc": 0.23668639053254437,
+          "loss": 5.226225575134599
+        },
+        "reentrancy_0": {
+          "correct": 26,
+          "total": 105,
+          "acc": 0.24761904761904763,
+          "loss": 5.699317997278246
+        },
+        "no_reentrant": {
+          "correct": 26,
+          "total": 105,
+          "acc": 0.24761904761904763,
+          "loss": 5.699317997278246
+        },
+        "reentrancy_3plus": {
+          "correct": 250,
+          "total": 892,
+          "acc": 0.2802690582959641,
+          "loss": 5.151008753451785
+        },
+        "dep_medium": {
+          "correct": 387,
+          "total": 1299,
+          "acc": 0.2979214780600462,
+          "loss": 5.0383090576830645
+        },
+        "nonroot_reentrant": {
+          "correct": 408,
+          "total": 1413,
+          "acc": 0.28874734607218683,
+          "loss": 5.088256916620702
+        },
+        "reentrancy_2": {
+          "correct": 105,
+          "total": 372,
+          "acc": 0.28225806451612906,
+          "loss": 5.08590491245645
+        },
+        "dep_long": {
+          "correct": 0,
+          "total": 3,
+          "acc": 0.0,
+          "loss": 6.614259084065755
+        }
+      },
+      "model": "rgssm_C",
+      "seed": 42,
+      "tag": "probe_bf16",
+      "d_model": 192,
+      "layers": 3,
+      "params": 11198070
+    },
+    {
+      "correct": 475,
+      "total": 1687,
+      "acc": 0.2815649081209247,
+      "loss": 5.10274356974802,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 85,
+          "total": 318,
+          "acc": 0.2672955974842767,
+          "loss": 5.010475947718078
+        },
+        "dep_short": {
+          "correct": 79,
+          "total": 385,
+          "acc": 0.2051948051948052,
+          "loss": 5.46490629718041
+        },
+        "root_reentrant": {
+          "correct": 43,
+          "total": 169,
+          "acc": 0.25443786982248523,
+          "loss": 5.216377120751601
+        },
+        "reentrancy_0": {
+          "correct": 23,
+          "total": 105,
+          "acc": 0.21904761904761905,
+          "loss": 5.698166791624612
+        },
+        "no_reentrant": {
+          "correct": 23,
+          "total": 105,
+          "acc": 0.21904761904761905,
+          "loss": 5.698166791624612
+        },
+        "reentrancy_3plus": {
+          "correct": 260,
+          "total": 892,
+          "acc": 0.2914798206278027,
+          "loss": 5.07638511522248
+        },
+        "dep_medium": {
+          "correct": 396,
+          "total": 1299,
+          "acc": 0.30484988452655887,
+          "loss": 4.993914788623996
+        },
+        "nonroot_reentrant": {
+          "correct": 409,
+          "total": 1413,
+          "acc": 0.2894550601556971,
+          "loss": 5.044906691887689
+        },
+        "reentrancy_2": {
+          "correct": 107,
+          "total": 372,
+          "acc": 0.28763440860215056,
+          "loss": 5.076758104547109
+        },
+        "dep_long": {
+          "correct": 0,
+          "total": 3,
+          "acc": 0.0,
+          "loss": 5.748055775960286
+        }
+      },
+      "model": "rgssm_C",
+      "seed": 43,
+      "tag": "probe_bf16",
+      "d_model": 192,
+      "layers": 3,
+      "params": 11198070
+    },
+    {
+      "correct": 474,
+      "total": 1687,
+      "acc": 0.2809721398933017,
+      "loss": 5.138810030176306,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 85,
+          "total": 318,
+          "acc": 0.2672955974842767,
+          "loss": 5.142308122959874
+        },
+        "dep_short": {
+          "correct": 81,
+          "total": 385,
+          "acc": 0.21038961038961038,
+          "loss": 5.527841531379374
+        },
+        "root_reentrant": {
+          "correct": 43,
+          "total": 169,
+          "acc": 0.25443786982248523,
+          "loss": 5.136320941238361
+        },
+        "reentrancy_0": {
+          "correct": 25,
+          "total": 105,
+          "acc": 0.23809523809523808,
+          "loss": 5.664766250428788
+        },
+        "no_reentrant": {
+          "correct": 25,
+          "total": 105,
+          "acc": 0.23809523809523808,
+          "loss": 5.664766250428788
+        },
+        "reentrancy_3plus": {
+          "correct": 255,
+          "total": 892,
+          "acc": 0.2858744394618834,
+          "loss": 5.110720958981283
+        },
+        "dep_medium": {
+          "correct": 393,
+          "total": 1299,
+          "acc": 0.302540415704388,
+          "loss": 5.018855564085187
+        },
+        "nonroot_reentrant": {
+          "correct": 406,
+          "total": 1413,
+          "acc": 0.2873319179051663,
+          "loss": 5.1000239388132504
+        },
+        "reentrancy_2": {
+          "correct": 109,
+          "total": 372,
+          "acc": 0.29301075268817206,
+          "loss": 5.054717704569518
+        },
+        "dep_long": {
+          "correct": 0,
+          "total": 3,
+          "acc": 0.0,
+          "loss": 7.153384526570638
+        }
+      },
+      "model": "rgssm_C",
+      "seed": 44,
+      "tag": "probe_bf16",
+      "d_model": 192,
+      "layers": 3,
+      "params": 11198070
+    },
+    {
+      "correct": 360,
+      "total": 1687,
+      "acc": 0.21339656194427978,
+      "loss": 5.965230663346233,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 64,
+          "total": 318,
+          "acc": 0.20125786163522014,
+          "loss": 5.862200496409631
+        },
+        "dep_short": {
+          "correct": 63,
+          "total": 385,
+          "acc": 0.16363636363636364,
+          "loss": 6.24838100955848
+        },
+        "root_reentrant": {
+          "correct": 31,
+          "total": 169,
+          "acc": 0.1834319526627219,
+          "loss": 6.211767843885887
+        },
+        "reentrancy_0": {
+          "correct": 18,
+          "total": 105,
+          "acc": 0.17142857142857143,
+          "loss": 6.572440929923739
+        },
+        "no_reentrant": {
+          "correct": 18,
+          "total": 105,
+          "acc": 0.17142857142857143,
+          "loss": 6.572440929923739
+        },
+        "reentrancy_3plus": {
+          "correct": 187,
+          "total": 892,
+          "acc": 0.20964125560538116,
+          "loss": 5.988935173482889
+        },
+        "dep_medium": {
+          "correct": 297,
+          "total": 1299,
+          "acc": 0.22863741339491916,
+          "loss": 5.877048810153655
+        },
+        "nonroot_reentrant": {
+          "correct": 311,
+          "total": 1413,
+          "acc": 0.22009907997169142,
+          "loss": 5.890622127251513
+        },
+        "reentrancy_2": {
+          "correct": 91,
+          "total": 372,
+          "acc": 0.2446236559139785,
+          "loss": 5.825074996822858
+        },
+        "dep_long": {
+          "correct": 0,
+          "total": 3,
+          "acc": 0.0,
+          "loss": 7.8103453318278
+        }
+      },
+      "model": "gcn",
+      "seed": 42,
+      "tag": "probe_bf16",
+      "d_model": 320,
+      "layers": 4,
+      "params": 11261741
+    },
+    {
+      "correct": 350,
+      "total": 1687,
+      "acc": 0.2074688796680498,
+      "loss": 5.923826472628525,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 64,
+          "total": 318,
+          "acc": 0.20125786163522014,
+          "loss": 5.836109288803224
+        },
+        "dep_short": {
+          "correct": 62,
+          "total": 385,
+          "acc": 0.16103896103896104,
+          "loss": 6.25828982909715
+        },
+        "root_reentrant": {
+          "correct": 28,
+          "total": 169,
+          "acc": 0.16568047337278108,
+          "loss": 6.137831362967308
+        },
+        "reentrancy_0": {
+          "correct": 18,
+          "total": 105,
+          "acc": 0.17142857142857143,
+          "loss": 6.427746922061557
+        },
+        "no_reentrant": {
+          "correct": 18,
+          "total": 105,
+          "acc": 0.17142857142857143,
+          "loss": 6.427746922061557
+        },
+        "reentrancy_3plus": {
+          "correct": 178,
+          "total": 892,
+          "acc": 0.19955156950672645,
+          "loss": 5.947958570474867
+        },
+        "dep_medium": {
+          "correct": 288,
+          "total": 1299,
+          "acc": 0.22170900692840648,
+          "loss": 5.820026260009367
+        },
+        "nonroot_reentrant": {
+          "correct": 304,
+          "total": 1413,
+          "acc": 0.2151450813871196,
+          "loss": 5.860784382283357
+        },
+        "reentrancy_2": {
+          "correct": 90,
+          "total": 372,
+          "acc": 0.24193548387096775,
+          "loss": 5.7987097682926105
+        },
+        "dep_long": {
+          "correct": 0,
+          "total": 3,
+          "acc": 0.0,
+          "loss": 7.946521123250325
+        }
+      },
+      "model": "gcn",
+      "seed": 43,
+      "tag": "probe_bf16",
+      "d_model": 320,
+      "layers": 4,
+      "params": 11261741
+    },
+    {
+      "correct": 354,
+      "total": 1687,
+      "acc": 0.2098399525785418,
+      "loss": 5.916891371836836,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 65,
+          "total": 318,
+          "acc": 0.20440251572327045,
+          "loss": 5.807767876631283
+        },
+        "dep_short": {
+          "correct": 59,
+          "total": 385,
+          "acc": 0.15324675324675324,
+          "loss": 6.18185134239135
+        },
+        "root_reentrant": {
+          "correct": 27,
+          "total": 169,
+          "acc": 0.15976331360946747,
+          "loss": 6.0987475141001175
+        },
+        "reentrancy_0": {
+          "correct": 18,
+          "total": 105,
+          "acc": 0.17142857142857143,
+          "loss": 6.432344785190764
+        },
+        "no_reentrant": {
+          "correct": 18,
+          "total": 105,
+          "acc": 0.17142857142857143,
+          "loss": 6.432344785190764
+        },
+        "reentrancy_3plus": {
+          "correct": 186,
+          "total": 892,
+          "acc": 0.2085201793721973,
+          "loss": 5.937833316470162
+        },
+        "dep_medium": {
+          "correct": 295,
+          "total": 1299,
+          "acc": 0.2270977675134719,
+          "loss": 5.832557777614433
+        },
+        "nonroot_reentrant": {
+          "correct": 309,
+          "total": 1413,
+          "acc": 0.21868365180467092,
+          "loss": 5.85683737576843
+        },
+        "reentrancy_2": {
+          "correct": 85,
+          "total": 372,
+          "acc": 0.22849462365591397,
+          "loss": 5.814467846192416
+        },
+        "dep_long": {
+          "correct": 0,
+          "total": 3,
+          "acc": 0.0,
+          "loss": 8.43014144897461
+        }
+      },
+      "model": "gcn",
+      "seed": 44,
+      "tag": "probe_bf16",
+      "d_model": 320,
+      "layers": 4,
+      "params": 11261741
+    },
+    {
+      "correct": 369,
+      "total": 1687,
+      "acc": 0.21873147599288678,
+      "loss": 5.974356343711823,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 74,
+          "total": 318,
+          "acc": 0.23270440251572327,
+          "loss": 5.807787156096768
+        },
+        "dep_short": {
+          "correct": 66,
+          "total": 385,
+          "acc": 0.17142857142857143,
+          "loss": 6.241144669730543
+        },
+        "root_reentrant": {
+          "correct": 27,
+          "total": 169,
+          "acc": 0.15976331360946747,
+          "loss": 6.112531058225759
+        },
+        "reentrancy_0": {
+          "correct": 19,
+          "total": 105,
+          "acc": 0.18095238095238095,
+          "loss": 6.701515651884533
+        },
+        "no_reentrant": {
+          "correct": 19,
+          "total": 105,
+          "acc": 0.18095238095238095,
+          "loss": 6.701515651884533
+        },
+        "reentrancy_3plus": {
+          "correct": 189,
+          "total": 892,
+          "acc": 0.21188340807174888,
+          "loss": 6.022133357025215
+        },
+        "dep_medium": {
+          "correct": 303,
+          "total": 1299,
+          "acc": 0.23325635103926096,
+          "loss": 5.889986623551774
+        },
+        "nonroot_reentrant": {
+          "correct": 323,
+          "total": 1413,
+          "acc": 0.22859164897381457,
+          "loss": 5.9037949466056725
+        },
+        "reentrancy_2": {
+          "correct": 87,
+          "total": 372,
+          "acc": 0.23387096774193547,
+          "loss": 5.796937468518022
+        },
+        "dep_long": {
+          "correct": 0,
+          "total": 3,
+          "acc": 0.0,
+          "loss": 8.268610000610352
+        }
+      },
+      "model": "gat",
+      "seed": 42,
+      "tag": "probe_bf16",
+      "d_model": 320,
+      "layers": 2,
+      "params": 11261101
+    },
+    {
+      "correct": 371,
+      "total": 1687,
+      "acc": 0.21991701244813278,
+      "loss": 5.935698094487518,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 74,
+          "total": 318,
+          "acc": 0.23270440251572327,
+          "loss": 5.882947023600668
+        },
+        "dep_short": {
+          "correct": 64,
+          "total": 385,
+          "acc": 0.16623376623376623,
+          "loss": 6.210738666707577
+        },
+        "root_reentrant": {
+          "correct": 31,
+          "total": 169,
+          "acc": 0.1834319526627219,
+          "loss": 6.141487101037827
+        },
+        "reentrancy_0": {
+          "correct": 17,
+          "total": 105,
+          "acc": 0.1619047619047619,
+          "loss": 6.440351022992815
+        },
+        "no_reentrant": {
+          "correct": 17,
+          "total": 105,
+          "acc": 0.1619047619047619,
+          "loss": 6.440351022992815
+        },
+        "reentrancy_3plus": {
+          "correct": 190,
+          "total": 892,
+          "acc": 0.21300448430493274,
+          "loss": 5.964389366051809
+        },
+        "dep_medium": {
+          "correct": 307,
+          "total": 1299,
+          "acc": 0.2363356428021555,
+          "loss": 5.849604976437147
+        },
+        "nonroot_reentrant": {
+          "correct": 323,
+          "total": 1413,
+          "acc": 0.22859164897381457,
+          "loss": 5.873584223574526
+        },
+        "reentrancy_2": {
+          "correct": 90,
+          "total": 372,
+          "acc": 0.24193548387096775,
+          "loss": 5.769552042911215
+        },
+        "dep_long": {
+          "correct": 0,
+          "total": 3,
+          "acc": 0.0,
+          "loss": 7.917144775390625
+        }
+      },
+      "model": "gat",
+      "seed": 43,
+      "tag": "probe_bf16",
+      "d_model": 320,
+      "layers": 2,
+      "params": 11261101
+    },
+    {
+      "correct": 366,
+      "total": 1687,
+      "acc": 0.2169531713100178,
+      "loss": 5.913398521118654,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 70,
+          "total": 318,
+          "acc": 0.22012578616352202,
+          "loss": 5.8682928319281675
+        },
+        "dep_short": {
+          "correct": 64,
+          "total": 385,
+          "acc": 0.16623376623376623,
+          "loss": 6.169815942602438
+        },
+        "root_reentrant": {
+          "correct": 29,
+          "total": 169,
+          "acc": 0.17159763313609466,
+          "loss": 5.952669650095807
+        },
+        "reentrancy_0": {
+          "correct": 17,
+          "total": 105,
+          "acc": 0.1619047619047619,
+          "loss": 6.485193246886844
+        },
+        "no_reentrant": {
+          "correct": 17,
+          "total": 105,
+          "acc": 0.1619047619047619,
+          "loss": 6.485193246886844
+        },
+        "reentrancy_3plus": {
+          "correct": 189,
+          "total": 892,
+          "acc": 0.21188340807174888,
+          "loss": 5.928833769154088
+        },
+        "dep_medium": {
+          "correct": 302,
+          "total": 1299,
+          "acc": 0.23248652809853734,
+          "loss": 5.8306750217320005
+        },
+        "nonroot_reentrant": {
+          "correct": 320,
+          "total": 1413,
+          "acc": 0.22646850672328378,
+          "loss": 5.866211495638966
+        },
+        "reentrancy_2": {
+          "correct": 90,
+          "total": 372,
+          "acc": 0.24193548387096775,
+          "loss": 5.753551536466255
+        },
+        "dep_long": {
+          "correct": 0,
+          "total": 3,
+          "acc": 0.0,
+          "loss": 8.82577133178711
+        }
+      },
+      "model": "gat",
+      "seed": 44,
+      "tag": "probe_bf16",
+      "d_model": 320,
+      "layers": 2,
+      "params": 11261101
+    },
+    {
+      "correct": 360,
+      "total": 1687,
+      "acc": 0.21339656194427978,
+      "loss": 5.918254880151238,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 67,
+          "total": 318,
+          "acc": 0.21069182389937108,
+          "loss": 5.807683439767896
+        },
+        "dep_short": {
+          "correct": 61,
+          "total": 385,
+          "acc": 0.15844155844155844,
+          "loss": 6.2059497738759
+        },
+        "root_reentrant": {
+          "correct": 30,
+          "total": 169,
+          "acc": 0.17751479289940827,
+          "loss": 6.112880652737335
+        },
+        "reentrancy_0": {
+          "correct": 18,
+          "total": 105,
+          "acc": 0.17142857142857143,
+          "loss": 6.684032102993556
+        },
+        "no_reentrant": {
+          "correct": 18,
+          "total": 105,
+          "acc": 0.17142857142857143,
+          "loss": 6.684032102993556
+        },
+        "reentrancy_3plus": {
+          "correct": 187,
+          "total": 892,
+          "acc": 0.20964125560538116,
+          "loss": 5.931518229609199
+        },
+        "dep_medium": {
+          "correct": 299,
+          "total": 1299,
+          "acc": 0.23017705927636645,
+          "loss": 5.830444173754915
+        },
+        "nonroot_reentrant": {
+          "correct": 312,
+          "total": 1413,
+          "acc": 0.2208067940552017,
+          "loss": 5.838072032334186
+        },
+        "reentrancy_2": {
+          "correct": 88,
+          "total": 372,
+          "acc": 0.23655913978494625,
+          "loss": 5.764825315438761
+        },
+        "dep_long": {
+          "correct": 0,
+          "total": 3,
+          "acc": 0.0,
+          "loss": 7.019446055094401
+        }
+      },
+      "model": "gt",
+      "seed": 42,
+      "tag": "probe_bf16",
+      "d_model": 192,
+      "layers": 10,
+      "params": 11095517
+    },
+    {
+      "correct": 370,
+      "total": 1687,
+      "acc": 0.21932424422050978,
+      "loss": 5.914140074059095,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 69,
+          "total": 318,
+          "acc": 0.2169811320754717,
+          "loss": 5.803905114177146
+        },
+        "dep_short": {
+          "correct": 60,
+          "total": 385,
+          "acc": 0.15584415584415584,
+          "loss": 6.209336056383689
+        },
+        "root_reentrant": {
+          "correct": 28,
+          "total": 169,
+          "acc": 0.16568047337278108,
+          "loss": 6.0733463891159145
+        },
+        "reentrancy_0": {
+          "correct": 19,
+          "total": 105,
+          "acc": 0.18095238095238095,
+          "loss": 6.48498105548677
+        },
+        "no_reentrant": {
+          "correct": 19,
+          "total": 105,
+          "acc": 0.18095238095238095,
+          "loss": 6.48498105548677
+        },
+        "reentrancy_3plus": {
+          "correct": 198,
+          "total": 892,
+          "acc": 0.2219730941704036,
+          "loss": 5.926299177510601
+        },
+        "dep_medium": {
+          "correct": 310,
+          "total": 1299,
+          "acc": 0.23864511162432642,
+          "loss": 5.823175412722633
+        },
+        "nonroot_reentrant": {
+          "correct": 323,
+          "total": 1413,
+          "acc": 0.22859164897381457,
+          "loss": 5.8526792316709075
+        },
+        "reentrancy_2": {
+          "correct": 84,
+          "total": 372,
+          "acc": 0.22580645161290322,
+          "loss": 5.818093014687615
+        },
+        "dep_long": {
+          "correct": 0,
+          "total": 3,
+          "acc": 0.0,
+          "loss": 7.418354034423828
+        }
+      },
+      "model": "gt",
+      "seed": 43,
+      "tag": "probe_bf16",
+      "d_model": 192,
+      "layers": 10,
+      "params": 11095517
+    },
+    {
+      "correct": 365,
+      "total": 1687,
+      "acc": 0.2163604030823948,
+      "loss": 5.87056007069631,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 66,
+          "total": 318,
+          "acc": 0.20754716981132076,
+          "loss": 5.809534805637942
+        },
+        "dep_short": {
+          "correct": 60,
+          "total": 385,
+          "acc": 0.15584415584415584,
+          "loss": 6.163035492332918
+        },
+        "root_reentrant": {
+          "correct": 30,
+          "total": 169,
+          "acc": 0.17751479289940827,
+          "loss": 6.12202247915536
+        },
+        "reentrancy_0": {
+          "correct": 18,
+          "total": 105,
+          "acc": 0.17142857142857143,
+          "loss": 6.5375264948322656
+        },
+        "no_reentrant": {
+          "correct": 18,
+          "total": 105,
+          "acc": 0.17142857142857143,
+          "loss": 6.5375264948322656
+        },
+        "reentrancy_3plus": {
+          "correct": 194,
+          "total": 892,
+          "acc": 0.21748878923766815,
+          "loss": 5.879389496927876
+        },
+        "dep_medium": {
+          "correct": 305,
+          "total": 1299,
+          "acc": 0.23479599692070824,
+          "loss": 5.780806042962321
+        },
+        "nonroot_reentrant": {
+          "correct": 317,
+          "total": 1413,
+          "acc": 0.224345364472753,
+          "loss": 5.790921980417574
+        },
+        "reentrancy_2": {
+          "correct": 87,
+          "total": 372,
+          "acc": 0.23387096774193547,
+          "loss": 5.713298542620314
+        },
+        "dep_long": {
+          "correct": 0,
+          "total": 3,
+          "acc": 0.0,
+          "loss": 7.199708302815755
+        }
+      },
+      "model": "gt",
+      "seed": 44,
+      "tag": "probe_bf16",
+      "d_model": 192,
+      "layers": 10,
+      "params": 11095517
+    },
+    {
+      "correct": 377,
+      "total": 1687,
+      "acc": 0.2234736218138708,
+      "loss": 5.83212403983323,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 71,
+          "total": 318,
+          "acc": 0.22327044025157233,
+          "loss": 5.718641706315765
+        },
+        "dep_short": {
+          "correct": 66,
+          "total": 385,
+          "acc": 0.17142857142857143,
+          "loss": 6.161022075361727
+        },
+        "root_reentrant": {
+          "correct": 30,
+          "total": 169,
+          "acc": 0.17751479289940827,
+          "loss": 6.02675221798688
+        },
+        "reentrancy_0": {
+          "correct": 18,
+          "total": 105,
+          "acc": 0.17142857142857143,
+          "loss": 6.398680280193331
+        },
+        "no_reentrant": {
+          "correct": 18,
+          "total": 105,
+          "acc": 0.17142857142857143,
+          "loss": 6.398680280193331
+        },
+        "reentrancy_3plus": {
+          "correct": 199,
+          "total": 892,
+          "acc": 0.22309417040358745,
+          "loss": 5.865387316336939
+        },
+        "dep_medium": {
+          "correct": 311,
+          "total": 1299,
+          "acc": 0.23941493456505003,
+          "loss": 5.733512597337924
+        },
+        "nonroot_reentrant": {
+          "correct": 329,
+          "total": 1413,
+          "acc": 0.23283793347487616,
+          "loss": 5.766745011279956
+        },
+        "reentrancy_2": {
+          "correct": 89,
+          "total": 372,
+          "acc": 0.239247311827957,
+          "loss": 5.689457733863971
+        },
+        "dep_long": {
+          "correct": 0,
+          "total": 3,
+          "acc": 0.0,
+          "loss": 6.32229741414388
+        }
+      },
+      "model": "rgssm_C_nc",
+      "seed": 42,
+      "tag": "probe_nc",
+      "d_model": 192,
+      "layers": 3,
+      "params": 10966782
+    },
+    {
+      "correct": 370,
+      "total": 1687,
+      "acc": 0.21932424422050978,
+      "loss": 5.856742703970704,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 68,
+          "total": 318,
+          "acc": 0.2138364779874214,
+          "loss": 5.719077338945412
+        },
+        "dep_short": {
+          "correct": 63,
+          "total": 385,
+          "acc": 0.16363636363636364,
+          "loss": 6.127783467814889
+        },
+        "root_reentrant": {
+          "correct": 30,
+          "total": 169,
+          "acc": 0.17751479289940827,
+          "loss": 5.949857985126902
+        },
+        "reentrancy_0": {
+          "correct": 18,
+          "total": 105,
+          "acc": 0.17142857142857143,
+          "loss": 6.2607672294956584
+        },
+        "no_reentrant": {
+          "correct": 18,
+          "total": 105,
+          "acc": 0.17142857142857143,
+          "loss": 6.2607672294956584
+        },
+        "reentrancy_3plus": {
+          "correct": 196,
+          "total": 892,
+          "acc": 0.21973094170403587,
+          "loss": 5.911106269178803
+        },
+        "dep_medium": {
+          "correct": 307,
+          "total": 1299,
+          "acc": 0.2363356428021555,
+          "loss": 5.774942763026736
+        },
+        "nonroot_reentrant": {
+          "correct": 322,
+          "total": 1413,
+          "acc": 0.2278839348903043,
+          "loss": 5.8155827197559
+        },
+        "reentrancy_2": {
+          "correct": 88,
+          "total": 372,
+          "acc": 0.23655913978494625,
+          "loss": 5.730029560777957
+        },
+        "dep_long": {
+          "correct": 0,
+          "total": 3,
+          "acc": 0.0,
+          "loss": 6.492552439371745
+        }
+      },
+      "model": "rgssm_C_nc",
+      "seed": 43,
+      "tag": "probe_nc",
+      "d_model": 192,
+      "layers": 3,
+      "params": 10966782
+    },
+    {
+      "correct": 369,
+      "total": 1687,
+      "acc": 0.21873147599288678,
+      "loss": 5.838359711461167,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 71,
+          "total": 318,
+          "acc": 0.22327044025157233,
+          "loss": 5.674344621658301
+        },
+        "dep_short": {
+          "correct": 63,
+          "total": 385,
+          "acc": 0.16363636363636364,
+          "loss": 6.1471088747218
+        },
+        "root_reentrant": {
+          "correct": 29,
+          "total": 169,
+          "acc": 0.17159763313609466,
+          "loss": 5.959611614603968
+        },
+        "reentrancy_0": {
+          "correct": 19,
+          "total": 105,
+          "acc": 0.18095238095238095,
+          "loss": 6.273634817690722
+        },
+        "no_reentrant": {
+          "correct": 19,
+          "total": 105,
+          "acc": 0.18095238095238095,
+          "loss": 6.273634817690722
+        },
+        "reentrancy_3plus": {
+          "correct": 196,
+          "total": 892,
+          "acc": 0.21973094170403587,
+          "loss": 5.898907857570659
+        },
+        "dep_medium": {
+          "correct": 306,
+          "total": 1299,
+          "acc": 0.23556581986143188,
+          "loss": 5.7451004440811255
+        },
+        "nonroot_reentrant": {
+          "correct": 321,
+          "total": 1413,
+          "acc": 0.22717622080679406,
+          "loss": 5.7915122537221455
+        },
+        "reentrancy_2": {
+          "correct": 83,
+          "total": 372,
+          "acc": 0.22311827956989247,
+          "loss": 5.710520910583587
+        },
+        "dep_long": {
+          "correct": 0,
+          "total": 3,
+          "acc": 0.0,
+          "loss": 6.596813201904297
+        }
+      },
+      "model": "rgssm_C_nc",
+      "seed": 44,
+      "tag": "probe_nc",
+      "d_model": 192,
+      "layers": 3,
+      "params": 10966782
+    },
+    {
+      "correct": 509,
+      "total": 1687,
+      "acc": 0.3017190278601067,
+      "loss": 4.845264810165543,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 90,
+          "total": 318,
+          "acc": 0.2830188679245283,
+          "loss": 4.73833820857082
+        },
+        "dep_short": {
+          "correct": 88,
+          "total": 385,
+          "acc": 0.22857142857142856,
+          "loss": 5.164016849664739
+        },
+        "root_reentrant": {
+          "correct": 40,
+          "total": 169,
+          "acc": 0.23668639053254437,
+          "loss": 4.94095404010222
+        },
+        "reentrancy_0": {
+          "correct": 28,
+          "total": 105,
+          "acc": 0.26666666666666666,
+          "loss": 5.39180214966348
+        },
+        "no_reentrant": {
+          "correct": 28,
+          "total": 105,
+          "acc": 0.26666666666666666,
+          "loss": 5.39180214966348
+        },
+        "reentrancy_3plus": {
+          "correct": 276,
+          "total": 892,
+          "acc": 0.3094170403587444,
+          "loss": 4.86620161389841
+        },
+        "dep_medium": {
+          "correct": 420,
+          "total": 1299,
+          "acc": 0.3233256351039261,
+          "loss": 4.746450115184139
+        },
+        "nonroot_reentrant": {
+          "correct": 441,
+          "total": 1413,
+          "acc": 0.31210191082802546,
+          "loss": 4.793206848023589
+        },
+        "reentrancy_2": {
+          "correct": 115,
+          "total": 372,
+          "acc": 0.30913978494623656,
+          "loss": 4.732201933095979
+        },
+        "dep_long": {
+          "correct": 1,
+          "total": 3,
+          "acc": 0.3333333333333333,
+          "loss": 6.725516001383464
+        }
+      },
+      "model": "rgcn",
+      "seed": 42,
+      "tag": "probe_rel",
+      "d_model": 288,
+      "layers": 2,
+      "params": 11206589
+    },
+    {
+      "correct": 524,
+      "total": 1687,
+      "acc": 0.3106105512744517,
+      "loss": 4.830106959412805,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 94,
+          "total": 318,
+          "acc": 0.29559748427672955,
+          "loss": 4.770185491054207
+        },
+        "dep_short": {
+          "correct": 90,
+          "total": 385,
+          "acc": 0.23376623376623376,
+          "loss": 5.163415491501403
+        },
+        "root_reentrant": {
+          "correct": 45,
+          "total": 169,
+          "acc": 0.26627218934911245,
+          "loss": 5.012907856524255
+        },
+        "reentrancy_0": {
+          "correct": 29,
+          "total": 105,
+          "acc": 0.2761904761904762,
+          "loss": 5.300668182687479
+        },
+        "no_reentrant": {
+          "correct": 29,
+          "total": 105,
+          "acc": 0.2761904761904762,
+          "loss": 5.300668182687479
+        },
+        "reentrancy_3plus": {
+          "correct": 284,
+          "total": 892,
+          "acc": 0.3183856502242152,
+          "loss": 4.81844141786154
+        },
+        "dep_medium": {
+          "correct": 433,
+          "total": 1299,
+          "acc": 0.3333333333333333,
+          "loss": 4.727949350251467
+        },
+        "nonroot_reentrant": {
+          "correct": 450,
+          "total": 1413,
+          "acc": 0.3184713375796178,
+          "loss": 4.773275904879418
+        },
+        "reentrancy_2": {
+          "correct": 117,
+          "total": 372,
+          "acc": 0.31451612903225806,
+          "loss": 4.776482662525501
+        },
+        "dep_long": {
+          "correct": 1,
+          "total": 3,
+          "acc": 0.3333333333333333,
+          "loss": 6.289756774902344
+        }
+      },
+      "model": "rgcn",
+      "seed": 43,
+      "tag": "probe_rel",
+      "d_model": 288,
+      "layers": 2,
+      "params": 11206589
+    },
+    {
+      "correct": 507,
+      "total": 1687,
+      "acc": 0.3005334914048607,
+      "loss": 4.8430593234682044,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 93,
+          "total": 318,
+          "acc": 0.29245283018867924,
+          "loss": 4.767376187860492
+        },
+        "dep_short": {
+          "correct": 89,
+          "total": 385,
+          "acc": 0.23116883116883116,
+          "loss": 5.153585252959459
+        },
+        "root_reentrant": {
+          "correct": 43,
+          "total": 169,
+          "acc": 0.25443786982248523,
+          "loss": 4.834284975623282
+        },
+        "reentrancy_0": {
+          "correct": 27,
+          "total": 105,
+          "acc": 0.2571428571428571,
+          "loss": 5.5569826370277
+        },
+        "no_reentrant": {
+          "correct": 27,
+          "total": 105,
+          "acc": 0.2571428571428571,
+          "loss": 5.5569826370277
+        },
+        "reentrancy_3plus": {
+          "correct": 274,
+          "total": 892,
+          "acc": 0.3071748878923767,
+          "loss": 4.831995781232955
+        },
+        "dep_medium": {
+          "correct": 417,
+          "total": 1299,
+          "acc": 0.3210161662817552,
+          "loss": 4.747802787527894
+        },
+        "nonroot_reentrant": {
+          "correct": 437,
+          "total": 1413,
+          "acc": 0.30927105449398445,
+          "loss": 4.791057141488052
+        },
+        "reentrancy_2": {
+          "correct": 113,
+          "total": 372,
+          "acc": 0.30376344086021506,
+          "loss": 4.732774293557849
+        },
+        "dep_long": {
+          "correct": 1,
+          "total": 3,
+          "acc": 0.3333333333333333,
+          "loss": 6.238311767578125
+        }
+      },
+      "model": "rgcn",
+      "seed": 44,
+      "tag": "probe_rel",
+      "d_model": 288,
+      "layers": 2,
+      "params": 11206589
+    },
+    {
+      "correct": 435,
+      "total": 1687,
+      "acc": 0.25785417901600477,
+      "loss": 5.2650460572058115,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 78,
+          "total": 318,
+          "acc": 0.24528301886792453,
+          "loss": 5.158302616620138
+        },
+        "dep_short": {
+          "correct": 71,
+          "total": 385,
+          "acc": 0.18441558441558442,
+          "loss": 5.520713968072903
+        },
+        "root_reentrant": {
+          "correct": 33,
+          "total": 169,
+          "acc": 0.1952662721893491,
+          "loss": 5.379822350818024
+        },
+        "reentrancy_0": {
+          "correct": 20,
+          "total": 105,
+          "acc": 0.19047619047619047,
+          "loss": 6.1839487581025985
+        },
+        "no_reentrant": {
+          "correct": 20,
+          "total": 105,
+          "acc": 0.19047619047619047,
+          "loss": 6.1839487581025985
+        },
+        "reentrancy_3plus": {
+          "correct": 238,
+          "total": 892,
+          "acc": 0.26681614349775784,
+          "loss": 5.21185357199205
+        },
+        "dep_medium": {
+          "correct": 363,
+          "total": 1299,
+          "acc": 0.279445727482679,
+          "loss": 5.187687399647052
+        },
+        "nonroot_reentrant": {
+          "correct": 382,
+          "total": 1413,
+          "acc": 0.27034677990092004,
+          "loss": 5.183034749906005
+        },
+        "reentrancy_2": {
+          "correct": 99,
+          "total": 372,
+          "acc": 0.2661290322580645,
+          "loss": 5.224474356460535
+        },
+        "dep_long": {
+          "correct": 1,
+          "total": 3,
+          "acc": 0.3333333333333333,
+          "loss": 5.950629552205403
+        }
+      },
+      "model": "relgt",
+      "seed": 42,
+      "tag": "probe_rel",
+      "d_model": 192,
+      "layers": 10,
+      "params": 11103677
+    },
+    {
+      "correct": 442,
+      "total": 1687,
+      "acc": 0.26200355660936575,
+      "loss": 5.2604425800503956,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 82,
+          "total": 318,
+          "acc": 0.2578616352201258,
+          "loss": 5.126024461145595
+        },
+        "dep_short": {
+          "correct": 78,
+          "total": 385,
+          "acc": 0.2025974025974026,
+          "loss": 5.508997456643839
+        },
+        "root_reentrant": {
+          "correct": 35,
+          "total": 169,
+          "acc": 0.20710059171597633,
+          "loss": 5.415700025636063
+        },
+        "reentrancy_0": {
+          "correct": 23,
+          "total": 105,
+          "acc": 0.21904761904761905,
+          "loss": 5.905035545466291
+        },
+        "no_reentrant": {
+          "correct": 23,
+          "total": 105,
+          "acc": 0.21904761904761905,
+          "loss": 5.905035545466291
+        },
+        "reentrancy_3plus": {
+          "correct": 240,
+          "total": 892,
+          "acc": 0.26905829596412556,
+          "loss": 5.261042091541105
+        },
+        "dep_medium": {
+          "correct": 363,
+          "total": 1299,
+          "acc": 0.279445727482679,
+          "loss": 5.183444120045078
+        },
+        "nonroot_reentrant": {
+          "correct": 384,
+          "total": 1413,
+          "acc": 0.27176220806794055,
+          "loss": 5.19397352861894
+        },
+        "reentrancy_2": {
+          "correct": 97,
+          "total": 372,
+          "acc": 0.260752688172043,
+          "loss": 5.191969290247559
+        },
+        "dep_long": {
+          "correct": 1,
+          "total": 3,
+          "acc": 0.3333333333333333,
+          "loss": 6.702899932861328
+        }
+      },
+      "model": "relgt",
+      "seed": 43,
+      "tag": "probe_rel",
+      "d_model": 192,
+      "layers": 10,
+      "params": 11103677
+    },
+    {
+      "correct": 433,
+      "total": 1687,
+      "acc": 0.2566686425607587,
+      "loss": 5.259352404889953,
+      "buckets": {
+        "reentrancy_1": {
+          "correct": 79,
+          "total": 318,
+          "acc": 0.24842767295597484,
+          "loss": 5.182480434931041
+        },
+        "dep_short": {
+          "correct": 71,
+          "total": 385,
+          "acc": 0.18441558441558442,
+          "loss": 5.550636245729704
+        },
+        "root_reentrant": {
+          "correct": 38,
+          "total": 169,
+          "acc": 0.22485207100591717,
+          "loss": 5.41842943950165
+        },
+        "reentrancy_0": {
+          "correct": 22,
+          "total": 105,
+          "acc": 0.20952380952380953,
+          "loss": 5.952018724439577
+        },
+        "no_reentrant": {
+          "correct": 22,
+          "total": 105,
+          "acc": 0.20952380952380953,
+          "loss": 5.952018724439577
+        },
+        "reentrancy_3plus": {
+          "correct": 238,
+          "total": 892,
+          "acc": 0.26681614349775784,
+          "loss": 5.2433652779132585
+        },
+        "dep_medium": {
+          "correct": 361,
+          "total": 1299,
+          "acc": 0.2779060816012317,
+          "loss": 5.169592285237673
+        },
+        "nonroot_reentrant": {
+          "correct": 373,
+          "total": 1413,
+          "acc": 0.2639773531493277,
+          "loss": 5.188854186629453
+        },
+        "reentrancy_2": {
+          "correct": 94,
+          "total": 372,
+          "acc": 0.25268817204301075,
+          "loss": 5.167889609614244
+        },
+        "dep_long": {
+          "correct": 1,
+          "total": 3,
+          "acc": 0.3333333333333333,
+          "loss": 6.744057973225911
+        }
+      },
+      "model": "relgt",
+      "seed": 44,
+      "tag": "probe_rel",
+      "d_model": 192,
+      "layers": 10,
+      "params": 11103677
+    }
+  ],
+  "summary": {
+    "rgcn": {
+      "acc_mean": 0.3042876901798064,
+      "acc_std": 0.004497058556309452,
+      "loss_mean": 4.839477031015517,
+      "n": 3,
+      "params": 11206589
+    },
+    "rgssm_C": {
+      "acc_mean": 0.2811697293025094,
+      "acc_std": 0.0002794336222827682,
+      "loss_mean": 5.127221588257133,
+      "n": 3,
+      "params": 11198070
+    },
+    "rgssm_B": {
+      "acc_mean": 0.2744516893894487,
+      "acc_std": 0.007030407775007781,
+      "loss_mean": 5.153203694092011,
+      "n": 3,
+      "params": 11165830
+    },
+    "relgt": {
+      "acc_mean": 0.2588421260620431,
+      "acc_std": 0.002287262774706634,
+      "loss_mean": 5.261613680715386,
+      "n": 3,
+      "params": 11103677
+    },
+    "rgssm_A": {
+      "acc_mean": 0.25014819205690575,
+      "acc_std": 0.0017450624118411017,
+      "loss_mean": 5.389157854246986,
+      "n": 3,
+      "params": 8802118
+    },
+    "rgssm_C_nc": {
+      "acc_mean": 0.22050978067575577,
+      "acc_std": 0.002109677583882897,
+      "loss_mean": 5.8424088184217,
+      "n": 3,
+      "params": 10966782
+    },
+    "gat": {
+      "acc_mean": 0.21853388658367912,
+      "acc_std": 0.0012180229209581021,
+      "loss_mean": 5.9411509864393315,
+      "n": 3,
+      "params": 11261101
+    },
+    "gt": {
+      "acc_mean": 0.2163604030823948,
+      "acc_std": 0.002419966155683838,
+      "loss_mean": 5.900985008302214,
+      "n": 3,
+      "params": 11095517
+    },
+    "gcn": {
+      "acc_mean": 0.21023513139695713,
+      "acc_std": 0.0024360458419162043,
+      "loss_mean": 5.935316169270531,
+      "n": 3,
+      "params": 11261741
+    }
+  },
+  "bucket_acc": {
+    "reentrancy_0": {
+      "rgssm_A": 0.1873015873015873,
+      "rgssm_B": 0.23174603174603173,
+      "rgssm_C": 0.2349206349206349,
+      "gcn": 0.1714285714285714,
+      "gat": 0.16825396825396824,
+      "gt": 0.17460317460317457,
+      "rgssm_C_nc": 0.17460317460317462,
+      "rgcn": 0.26666666666666666,
+      "relgt": 0.20634920634920637
+    },
+    "reentrancy_1": {
+      "rgssm_A": 0.24947589098532497,
+      "rgssm_B": 0.2620545073375262,
+      "rgssm_C": 0.27568134171907754,
+      "gcn": 0.20230607966457023,
+      "gat": 0.22851153039832287,
+      "gt": 0.2117400419287212,
+      "rgssm_C_nc": 0.22012578616352205,
+      "rgcn": 0.290356394129979,
+      "relgt": 0.25052410901467503
+    },
+    "reentrancy_2": {
+      "rgssm_A": 0.2661290322580645,
+      "rgssm_B": 0.28136200716845877,
+      "rgssm_C": 0.28763440860215056,
+      "gcn": 0.23835125448028674,
+      "gat": 0.239247311827957,
+      "gt": 0.232078853046595,
+      "rgssm_C_nc": 0.23297491039426524,
+      "rgcn": 0.30913978494623656,
+      "relgt": 0.25985663082437277
+    },
+    "reentrancy_3plus": {
+      "rgssm_A": 0.25112107623318386,
+      "rgssm_B": 0.28101644245142005,
+      "rgssm_C": 0.2858744394618834,
+      "gcn": 0.20590433482810164,
+      "gat": 0.21225710014947685,
+      "gt": 0.2163677130044843,
+      "rgssm_C_nc": 0.22085201793721973,
+      "rgcn": 0.3116591928251121,
+      "relgt": 0.26756352765321373
+    },
+    "dep_short": {
+      "rgssm_A": 0.1878787878787879,
+      "rgssm_B": 0.20692640692640693,
+      "rgssm_C": 0.21385281385281385,
+      "gcn": 0.15930735930735931,
+      "gat": 0.16796536796536796,
+      "gt": 0.15670995670995672,
+      "rgssm_C_nc": 0.16623376623376623,
+      "rgcn": 0.23116883116883116,
+      "relgt": 0.19047619047619047
+    },
+    "dep_medium": {
+      "rgssm_A": 0.2691814216063639,
+      "rgssm_B": 0.2948421862971517,
+      "rgssm_C": 0.3017705927636644,
+      "gcn": 0.2258147292789325,
+      "gat": 0.2340261739799846,
+      "gt": 0.23453938927380036,
+      "rgssm_C_nc": 0.23710546574287913,
+      "rgcn": 0.3258917115730049,
+      "relgt": 0.2789325121888632
+    },
+    "dep_long": {
+      "rgssm_A": 0.0,
+      "rgssm_B": 0.1111111111111111,
+      "rgssm_C": 0.0,
+      "gcn": 0.0,
+      "gat": 0.0,
+      "gt": 0.0,
+      "rgssm_C_nc": 0.0,
+      "rgcn": 0.3333333333333333,
+      "relgt": 0.3333333333333333
+    },
+    "no_reentrant": {
+      "rgssm_A": 0.1873015873015873,
+      "rgssm_B": 0.23174603174603173,
+      "rgssm_C": 0.2349206349206349,
+      "gcn": 0.1714285714285714,
+      "gat": 0.16825396825396824,
+      "gt": 0.17460317460317457,
+      "rgssm_C_nc": 0.17460317460317462,
+      "rgcn": 0.26666666666666666,
+      "relgt": 0.20634920634920637
+    },
+    "root_reentrant": {
+      "rgssm_A": 0.21301775147928995,
+      "rgssm_B": 0.24260355029585798,
+      "rgssm_C": 0.24852071005917162,
+      "gcn": 0.16962524654832348,
+      "gat": 0.17159763313609466,
+      "gt": 0.17357001972386588,
+      "rgssm_C_nc": 0.1755424063116371,
+      "rgcn": 0.252465483234714,
+      "relgt": 0.20907297830374752
+    },
+    "nonroot_reentrant": {
+      "rgssm_A": 0.25925925925925924,
+      "rgssm_B": 0.2814343005425808,
+      "rgssm_C": 0.2885114413776834,
+      "gcn": 0.21797593772116067,
+      "gat": 0.2278839348903043,
+      "gt": 0.2245812691672564,
+      "rgssm_C_nc": 0.22929936305732487,
+      "rgcn": 0.31328143430054256,
+      "relgt": 0.2686954470393961
+    }
+  },
+  "comparisons": {
+    "rgssm_C-rgssm_B": {
+      "overall": {
+        "diffs": [
+          -0.001778304682868992,
+          0.00652045050385297,
+          0.015411973918197985
+        ],
+        "mean": 0.006718039913060654,
+        "std": 0.008596842488759962,
+        "t": 1.3535186287186556,
+        "p": 0.30856594043522867,
+        "positive": "2/3"
+      },
+      "buckets": {
+        "reentrancy_0": {
+          "diffs": [
+            0.009523809523809545,
+            -0.03809523809523807,
+            0.03809523809523807
+          ],
+          "mean": 0.003174603174603182,
+          "std": 0.03849001794597503,
+          "t": 0.14285714285714327,
+          "p": 0.8994962184740785,
+          "positive": "2/3",
+          "p_holm": 1.0
+        },
+        "reentrancy_1": {
+          "diffs": [
+            0.018867924528301883,
+            0.009433962264150941,
+            0.012578616352201255
+          ],
+          "mean": 0.013626834381551359,
+          "std": 0.004803538464314297,
+          "t": 4.913538149119954,
+          "p": 0.039012347759055314,
+          "positive": "3/3",
+          "p_holm": 0.2730864343133872
+        },
+        "reentrancy_2": {
+          "diffs": [
+            -0.0026881720430107503,
+            0.0026881720430107503,
+            0.018817204301075308
+          ],
+          "mean": 0.0062724014336917695,
+          "std": 0.01119175268530181,
+          "t": 0.9707253433941512,
+          "p": 0.4340835415818896,
+          "positive": "2/3",
+          "p_holm": 1.0
+        },
+        "reentrancy_3plus": {
+          "diffs": [
+            -0.010089686098654738,
+            0.012331838565022457,
+            0.012331838565022402
+          ],
+          "mean": 0.004857997010463373,
+          "std": 0.012945073300215845,
+          "t": 0.6499999999999982,
+          "p": 0.5823798319678979,
+          "positive": "2/3",
+          "p_holm": 1.0
+        },
+        "dep_short": {
+          "diffs": [
+            0.012987012987012991,
+            -0.005194805194805169,
+            0.012987012987012964
+          ],
+          "mean": 0.006926406926406929,
+          "std": 0.010497277621629539,
+          "t": 1.1428571428571455,
+          "p": 0.37146063894529024,
+          "positive": "2/3",
+          "p_holm": 1.0
+        },
+        "dep_medium": {
+          "diffs": [
+            -0.005388760585065433,
+            0.010007698229407225,
+            0.0161662817551963
+          ],
+          "mean": 0.006928406466512697,
+          "std": 0.01110254434323014,
+          "t": 1.0808650381843379,
+          "p": 0.3927599190326515,
+          "positive": "2/3",
+          "p_holm": 1.0
+        },
+        "dep_long": {
+          "diffs": [
+            -0.3333333333333333,
+            0.0,
+            0.0
+          ],
+          "mean": -0.1111111111111111,
+          "std": 0.19245008972987526,
+          "t": -0.9999999999999999,
+          "p": 0.42264973081037416,
+          "positive": "0/3",
+          "p_holm": 1.0
+        },
+        "no_reentrant": {
+          "diffs": [
+            0.009523809523809545,
+            -0.03809523809523807,
+            0.03809523809523807
+          ],
+          "mean": 0.003174603174603182,
+          "std": 0.03849001794597503,
+          "t": 0.14285714285714327,
+          "p": 0.8994962184740785,
+          "positive": "2/3"
+        },
+        "root_reentrant": {
+          "diffs": [
+            -0.011834319526627224,
+            0.00591715976331364,
+            0.023668639053254448
+          ],
+          "mean": 0.0059171597633136215,
+          "std": 0.017751479289940836,
+          "t": 0.5773502691896266,
+          "p": 0.6220355269907722,
+          "positive": "2/3"
+        },
+        "nonroot_reentrant": {
+          "diffs": [
+            -0.0014154281670205049,
+            0.0099079971691437,
+            0.01273885350318471
+          ],
+          "mean": 0.0070771408351026355,
+          "std": 0.007489741857224596,
+          "t": 1.636634176769948,
+          "p": 0.24335009154202156,
+          "positive": "2/3"
+        }
+      }
+    },
+    "rgssm_B-rgssm_A": {
+      "overall": {
+        "diffs": [
+          0.034380557202133954,
+          0.025489033787788995,
+          0.013040901007705996
+        ],
+        "mean": 0.024303497332542983,
+        "std": 0.01071911163012751,
+        "t": 3.9270877694067243,
+        "p": 0.05914786587726378,
+        "positive": "3/3"
+      },
+      "buckets": {
+        "reentrancy_0": {
+          "diffs": [
+            0.047619047619047616,
+            0.06666666666666665,
+            0.019047619047619063
+          ],
+          "mean": 0.044444444444444446,
+          "std": 0.023967728365938874,
+          "t": 3.2118202741878665,
+          "p": 0.08479136935514109,
+          "positive": "3/3"
+        },
+        "reentrancy_1": {
+          "diffs": [
+            0.03459119496855345,
+            0.0,
+            0.0031446540880503138
+          ],
+          "mean": 0.012578616352201255,
+          "std": 0.019128184057541568,
+          "t": 1.1389895949029987,
+          "p": 0.37274995181282,
+          "positive": "2/3"
+        },
+        "reentrancy_2": {
+          "diffs": [
+            0.016129032258064557,
+            0.02956989247311831,
+            0.0
+          ],
+          "mean": 0.01523297491039429,
+          "std": 0.014805297170123946,
+          "t": 1.782084222427262,
+          "p": 0.21668134810704445,
+          "positive": "2/3"
+        },
+        "reentrancy_3plus": {
+          "diffs": [
+            0.04035874439461884,
+            0.028026905829596382,
+            0.02130044843049328
+          ],
+          "mean": 0.02989536621823617,
+          "std": 0.009665558412838242,
+          "t": 5.357196241459397,
+          "p": 0.03312230939234108,
+          "positive": "3/3"
+        },
+        "dep_short": {
+          "diffs": [
+            0.023376623376623357,
+            0.028571428571428553,
+            0.0051948051948051965
+          ],
+          "mean": 0.019047619047619035,
+          "std": 0.012274845782474295,
+          "t": 2.6877277758387157,
+          "p": 0.11503021461995731,
+          "positive": "3/3"
+        },
+        "dep_medium": {
+          "diffs": [
+            0.036951501154734445,
+            0.02463433410315624,
+            0.015396458814472713
+          ],
+          "mean": 0.0256607646907878,
+          "std": 0.010814117272622775,
+          "t": 4.1099746826339345,
+          "p": 0.054413156909707674,
+          "positive": "3/3"
+        },
+        "dep_long": {
+          "diffs": [
+            0.3333333333333333,
+            0.0,
+            0.0
+          ],
+          "mean": 0.1111111111111111,
+          "std": 0.19245008972987526,
+          "t": 0.9999999999999999,
+          "p": 0.42264973081037416,
+          "positive": "1/3"
+        },
+        "no_reentrant": {
+          "diffs": [
+            0.047619047619047616,
+            0.06666666666666665,
+            0.019047619047619063
+          ],
+          "mean": 0.044444444444444446,
+          "std": 0.023967728365938874,
+          "t": 3.2118202741878665,
+          "p": 0.08479136935514109,
+          "positive": "3/3"
+        },
+        "root_reentrant": {
+          "diffs": [
+            0.02366863905325442,
+            0.04733727810650887,
+            0.017751479289940836
+          ],
+          "mean": 0.029585798816568042,
+          "std": 0.015655333201565622,
+          "t": 3.273268353539885,
+          "p": 0.08201490795684313,
+          "positive": "3/3"
+        },
+        "nonroot_reentrant": {
+          "diffs": [
+            0.034677990092002786,
+            0.01981599433828729,
+            0.012031139419674486
+          ],
+          "mean": 0.022175041283321522,
+          "std": 0.011506249962969721,
+          "t": 3.3380378738736516,
+          "p": 0.07922754429803412,
+          "positive": "3/3"
+        }
+      }
+    },
+    "rgssm_C-rgssm_C_nc": {
+      "overall": {
+        "diffs": [
+          0.05749851807943093,
+          0.06224066390041494,
+          0.06224066390041494
+        ],
+        "mean": 0.060659948626753606,
+        "std": 0.002737879166281575,
+        "t": 38.37499999999991,
+        "p": 0.000678361411471575,
+        "positive": "3/3"
+      },
+      "buckets": {
+        "reentrancy_0": {
+          "diffs": [
+            0.0761904761904762,
+            0.047619047619047616,
+            0.057142857142857134
+          ],
+          "mean": 0.06031746031746032,
+          "std": 0.014547859349066163,
+          "t": 7.181324987175315,
+          "p": 0.018844218960787733,
+          "positive": "3/3"
+        },
+        "reentrancy_1": {
+          "diffs": [
+            0.0691823899371069,
+            0.053459119496855334,
+            0.04402515723270439
+          ],
+          "mean": 0.055555555555555546,
+          "std": 0.01270896818970874,
+          "t": 7.571428571428572,
+          "p": 0.017000371468105565,
+          "positive": "3/3"
+        },
+        "reentrancy_2": {
+          "diffs": [
+            0.04301075268817206,
+            0.05107526881720431,
+            0.06989247311827959
+          ],
+          "mean": 0.05465949820788532,
+          "std": 0.013794627525394853,
+          "t": 6.863036195648745,
+          "p": 0.020577796586520983,
+          "positive": "3/3"
+        },
+        "reentrancy_3plus": {
+          "diffs": [
+            0.05717488789237665,
+            0.07174887892376683,
+            0.06614349775784753
+          ],
+          "mean": 0.06502242152466367,
+          "std": 0.007351388480159215,
+          "t": 15.31984577006581,
+          "p": 0.004233760951079196,
+          "positive": "3/3"
+        },
+        "dep_short": {
+          "diffs": [
+            0.054545454545454536,
+            0.04155844155844157,
+            0.04675324675324674
+          ],
+          "mean": 0.047619047619047616,
+          "std": 0.006536653190710595,
+          "t": 12.617865362880917,
+          "p": 0.006222428193021006,
+          "positive": "3/3"
+        },
+        "dep_medium": {
+          "diffs": [
+            0.05850654349499618,
+            0.06851424172440337,
+            0.06697459584295612
+          ],
+          "mean": 0.06466512702078522,
+          "std": 0.005388760585065416,
+          "t": 20.784609690826603,
+          "p": 0.002306808147352116,
+          "positive": "3/3"
+        },
+        "dep_long": {
+          "diffs": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mean": 0.0,
+          "std": 0.0,
+          "t": Infinity,
+          "p": NaN,
+          "positive": "0/3"
+        },
+        "no_reentrant": {
+          "diffs": [
+            0.0761904761904762,
+            0.047619047619047616,
+            0.057142857142857134
+          ],
+          "mean": 0.06031746031746032,
+          "std": 0.014547859349066163,
+          "t": 7.181324987175315,
+          "p": 0.018844218960787733,
+          "positive": "3/3"
+        },
+        "root_reentrant": {
+          "diffs": [
+            0.05917159763313609,
+            0.07692307692307696,
+            0.08284023668639057
+          ],
+          "mean": 0.07297830374753454,
+          "std": 0.012317550292699032,
+          "t": 10.261953630166724,
+          "p": 0.009362827686918094,
+          "positive": "3/3"
+        },
+        "nonroot_reentrant": {
+          "diffs": [
+            0.055909412597310665,
+            0.061571125265392795,
+            0.06015569709837226
+          ],
+          "mean": 0.059212078320358574,
+          "std": 0.0029464486899733132,
+          "t": 34.80743731313291,
+          "p": 0.0008243632403512316,
+          "positive": "3/3"
+        }
+      }
+    },
+    "rgssm_C-gt": {
+      "overall": {
+        "diffs": [
+          0.06757557794902194,
+          0.06224066390041494,
+          0.06461173681090693
+        ],
+        "mean": 0.06480932622011461,
+        "std": 0.00267293998389028,
+        "t": 41.99609661798981,
+        "p": 0.0005665170340118746,
+        "positive": "3/3"
+      },
+      "buckets": {
+        "reentrancy_0": {
+          "diffs": [
+            0.0761904761904762,
+            0.0380952380952381,
+            0.06666666666666665
+          ],
+          "mean": 0.06031746031746032,
+          "std": 0.019825390471106024,
+          "t": 5.269651864139677,
+          "p": 0.03417572122683712,
+          "positive": "3/3"
+        },
+        "reentrancy_1": {
+          "diffs": [
+            0.08176100628930816,
+            0.05031446540880502,
+            0.05974842767295596
+          ],
+          "mean": 0.06394129979035638,
+          "std": 0.016137111444801518,
+          "t": 6.863036195648746,
+          "p": 0.020577796586520987,
+          "positive": "3/3"
+        },
+        "reentrancy_2": {
+          "diffs": [
+            0.04569892473118281,
+            0.06182795698924734,
+            0.05913978494623659
+          ],
+          "mean": 0.05555555555555558,
+          "std": 0.008641264122753553,
+          "t": 11.135528725660036,
+          "p": 0.00796825447620674,
+          "positive": "3/3"
+        },
+        "reentrancy_3plus": {
+          "diffs": [
+            0.07062780269058294,
+            0.06950672645739911,
+            0.06838565022421525
+          ],
+          "mean": 0.0695067264573991,
+          "std": 0.0011210762331838459,
+          "t": 107.38715006927139,
+          "p": 8.670394952784989e-05,
+          "positive": "3/3"
+        },
+        "dep_short": {
+          "diffs": [
+            0.06753246753246753,
+            0.04935064935064937,
+            0.054545454545454536
+          ],
+          "mean": 0.05714285714285714,
+          "std": 0.009365068247958406,
+          "t": 10.568458151135758,
+          "p": 0.008834695748571503,
+          "positive": "3/3"
+        },
+        "dep_medium": {
+          "diffs": [
+            0.06774441878367976,
+            0.06620477290223245,
+            0.06774441878367976
+          ],
+          "mean": 0.06723120348986399,
+          "std": 0.0008889149641103032,
+          "t": 130.9999999999963,
+          "p": 5.8266569605175744e-05,
+          "positive": "3/3"
+        },
+        "dep_long": {
+          "diffs": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mean": 0.0,
+          "std": 0.0,
+          "t": Infinity,
+          "p": NaN,
+          "positive": "0/3"
+        },
+        "no_reentrant": {
+          "diffs": [
+            0.0761904761904762,
+            0.0380952380952381,
+            0.06666666666666665
+          ],
+          "mean": 0.06031746031746032,
+          "std": 0.019825390471106024,
+          "t": 5.269651864139677,
+          "p": 0.03417572122683712,
+          "positive": "3/3"
+        },
+        "root_reentrant": {
+          "diffs": [
+            0.05917159763313609,
+            0.08875739644970415,
+            0.07692307692307696
+          ],
+          "mean": 0.07495069033530573,
+          "std": 0.01489119218002121,
+          "t": 8.717797887081343,
+          "p": 0.012903766414350891,
+          "positive": "3/3"
+        },
+        "nonroot_reentrant": {
+          "diffs": [
+            0.06794055201698512,
+            0.06086341118188254,
+            0.06298655343241333
+          ],
+          "mean": 0.063930172210427,
+          "std": 0.0036317066096580707,
+          "t": 30.489882115095433,
+          "p": 0.0010739608451896454,
+          "positive": "3/3"
+        }
+      }
+    },
+    "rgssm_C_nc-gt": {
+      "overall": {
+        "diffs": [
+          0.01007705986959101,
+          0.0,
+          0.002371072910491989
+        ],
+        "mean": 0.004149377593360999,
+        "std": 0.005268639251520812,
+        "t": 1.3640965851694227,
+        "p": 0.30576141484735,
+        "positive": "2/3"
+      },
+      "buckets": {
+        "reentrancy_0": {
+          "diffs": [
+            0.0,
+            -0.009523809523809518,
+            0.009523809523809518
+          ],
+          "mean": 0.0,
+          "std": 0.009523809523809518,
+          "t": 0.0,
+          "p": 1.0,
+          "positive": "1/3"
+        },
+        "reentrancy_1": {
+          "diffs": [
+            0.012578616352201255,
+            -0.0031446540880503138,
+            0.01572327044025157
+          ],
+          "mean": 0.008385744234800837,
+          "std": 0.010108648596428672,
+          "t": 1.4368424162141993,
+          "p": 0.28730335490020165,
+          "positive": "2/3"
+        },
+        "reentrancy_2": {
+          "diffs": [
+            0.0026881720430107503,
+            0.010752688172043029,
+            -0.010752688172043001
+          ],
+          "mean": 0.0008960573476702594,
+          "std": 0.010864117968621993,
+          "t": 0.14285714285714415,
+          "p": 0.8994962184740779,
+          "positive": "2/3"
+        },
+        "reentrancy_3plus": {
+          "diffs": [
+            0.013452914798206289,
+            -0.0022421524663677195,
+            0.0022421524663677195
+          ],
+          "mean": 0.004484304932735429,
+          "std": 0.008084195684896845,
+          "t": 0.9607689228305225,
+          "p": 0.43804851305098375,
+          "positive": "2/3"
+        },
+        "dep_short": {
+          "diffs": [
+            0.012987012987012991,
+            0.007792207792207795,
+            0.007792207792207795
+          ],
+          "mean": 0.009523809523809526,
+          "std": 0.0029992221776084464,
+          "t": 5.499999999999999,
+          "p": 0.03150400304181382,
+          "positive": "3/3"
+        },
+        "dep_medium": {
+          "diffs": [
+            0.009237875288683584,
+            -0.0023094688221709236,
+            0.0007698229407236412
+          ],
+          "mean": 0.002566076469078767,
+          "std": 0.00597956386847885,
+          "t": 0.7432941462471633,
+          "p": 0.534757894800766,
+          "positive": "2/3"
+        },
+        "dep_long": {
+          "diffs": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mean": 0.0,
+          "std": 0.0,
+          "t": Infinity,
+          "p": NaN,
+          "positive": "0/3"
+        },
+        "no_reentrant": {
+          "diffs": [
+            0.0,
+            -0.009523809523809518,
+            0.009523809523809518
+          ],
+          "mean": 0.0,
+          "std": 0.009523809523809518,
+          "t": 0.0,
+          "p": 1.0,
+          "positive": "1/3"
+        },
+        "root_reentrant": {
+          "diffs": [
+            0.0,
+            0.011834319526627196,
+            -0.005917159763313612
+          ],
+          "mean": 0.0019723865877711946,
+          "std": 0.009038610838177188,
+          "t": 0.377964473009226,
+          "p": 0.7418011102528397,
+          "positive": "1/3"
+        },
+        "nonroot_reentrant": {
+          "diffs": [
+            0.012031139419674458,
+            -0.0007077140835102524,
+            0.0028308563340410653
+          ],
+          "mean": 0.004718093890068424,
+          "std": 0.006575777242163882,
+          "t": 1.2427395320024035,
+          "p": 0.3399016380155493,
+          "positive": "2/3"
+        }
+      }
+    },
+    "rgssm_C-gcn": {
+      "overall": {
+        "diffs": [
+          0.06757557794902194,
+          0.07409602845287491,
+          0.07113218731475993
+        ],
+        "mean": 0.07093459790555226,
+        "std": 0.003264712831823404,
+        "t": 37.633425638317,
+        "p": 0.0007053307599505757,
+        "positive": "3/3"
+      },
+      "buckets": {
+        "reentrancy_0": {
+          "diffs": [
+            0.0761904761904762,
+            0.047619047619047616,
+            0.06666666666666665
+          ],
+          "mean": 0.06349206349206349,
+          "std": 0.014547859349066161,
+          "t": 7.559289460184543,
+          "p": 0.017053625634019118,
+          "positive": "3/3"
+        },
+        "reentrancy_1": {
+          "diffs": [
+            0.0911949685534591,
+            0.06603773584905659,
+            0.06289308176100628
+          ],
+          "mean": 0.07337526205450733,
+          "std": 0.01551221025885612,
+          "t": 8.192880303729138,
+          "p": 0.014573091983778923,
+          "positive": "3/3"
+        },
+        "reentrancy_2": {
+          "diffs": [
+            0.03763440860215056,
+            0.04569892473118281,
+            0.06451612903225809
+          ],
+          "mean": 0.04928315412186382,
+          "std": 0.013794627525394853,
+          "t": 6.187983455093132,
+          "p": 0.025135243032976134,
+          "positive": "3/3"
+        },
+        "reentrancy_3plus": {
+          "diffs": [
+            0.07062780269058294,
+            0.09192825112107625,
+            0.0773542600896861
+          ],
+          "mean": 0.07997010463378176,
+          "std": 0.010888491991280634,
+          "t": 12.720979583144128,
+          "p": 0.0061228818498306825,
+          "positive": "3/3"
+        },
+        "dep_short": {
+          "diffs": [
+            0.06233766233766233,
+            0.04415584415584417,
+            0.057142857142857134
+          ],
+          "mean": 0.05454545454545454,
+          "std": 0.009365068247958401,
+          "t": 10.0880736897205,
+          "p": 0.00968365455908858,
+          "positive": "3/3"
+        },
+        "dep_medium": {
+          "diffs": [
+            0.06928406466512704,
+            0.08314087759815239,
+            0.07544264819091609
+          ],
+          "mean": 0.07595586348473184,
+          "std": 0.006942647810350848,
+          "t": 18.94945823006868,
+          "p": 0.002773299877408909,
+          "positive": "3/3"
+        },
+        "dep_long": {
+          "diffs": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mean": 0.0,
+          "std": 0.0,
+          "t": Infinity,
+          "p": NaN,
+          "positive": "0/3"
+        },
+        "no_reentrant": {
+          "diffs": [
+            0.0761904761904762,
+            0.047619047619047616,
+            0.06666666666666665
+          ],
+          "mean": 0.06349206349206349,
+          "std": 0.014547859349066161,
+          "t": 7.559289460184543,
+          "p": 0.017053625634019118,
+          "positive": "3/3"
+        },
+        "root_reentrant": {
+          "diffs": [
+            0.05325443786982248,
+            0.08875739644970415,
+            0.09467455621301776
+          ],
+          "mean": 0.07889546351084813,
+          "std": 0.02240200530887683,
+          "t": 6.0999428133041835,
+          "p": 0.025837951713033967,
+          "positive": "3/3"
+        },
+        "nonroot_reentrant": {
+          "diffs": [
+            0.0686482661004954,
+            0.0743099787685775,
+            0.0686482661004954
+          ],
+          "mean": 0.07053550365652277,
+          "std": 0.0032687913329915164,
+          "t": 37.37499999999994,
+          "p": 0.0007151078604310174,
+          "positive": "3/3"
+        }
+      }
+    },
+    "rgssm_C-gat": {
+      "overall": {
+        "diffs": [
+          0.06224066390041494,
+          0.06164789567279194,
+          0.06401896858328393
+        ],
+        "mean": 0.06263584271883027,
+        "std": 0.0012339454650065948,
+        "t": 87.91998110169912,
+        "p": 0.00012934229497379895,
+        "positive": "3/3"
+      },
+      "buckets": {
+        "reentrancy_0": {
+          "diffs": [
+            0.06666666666666668,
+            0.057142857142857134,
+            0.07619047619047617
+          ],
+          "mean": 0.06666666666666667,
+          "std": 0.009523809523809518,
+          "t": 12.124355652982148,
+          "p": 0.006734083335155556,
+          "positive": "3/3"
+        },
+        "reentrancy_1": {
+          "diffs": [
+            0.05974842767295596,
+            0.03459119496855345,
+            0.047169811320754707
+          ],
+          "mean": 0.047169811320754707,
+          "std": 0.012578616352201255,
+          "t": 6.495190528383289,
+          "p": 0.02289287640711843,
+          "positive": "3/3"
+        },
+        "reentrancy_2": {
+          "diffs": [
+            0.04838709677419359,
+            0.04569892473118281,
+            0.05107526881720431
+          ],
+          "mean": 0.04838709677419357,
+          "std": 0.0026881720430107503,
+          "t": 31.176914536239828,
+          "p": 0.0010272216373206251,
+          "positive": "3/3"
+        },
+        "reentrancy_3plus": {
+          "diffs": [
+            0.06838565022421522,
+            0.07847533632286996,
+            0.07399103139013452
+          ],
+          "mean": 0.07361733931240656,
+          "std": 0.005055212727379941,
+          "t": 25.223265346780426,
+          "p": 0.0015681042024761676,
+          "positive": "3/3"
+        },
+        "dep_short": {
+          "diffs": [
+            0.054545454545454536,
+            0.038961038961038974,
+            0.04415584415584414
+          ],
+          "mean": 0.04588744588744589,
+          "std": 0.007935196008581532,
+          "t": 10.016058534744532,
+          "p": 0.009821353400558877,
+          "positive": "3/3"
+        },
+        "dep_medium": {
+          "diffs": [
+            0.06466512702078525,
+            0.06851424172440337,
+            0.07005388760585066
+          ],
+          "mean": 0.06774441878367976,
+          "std": 0.002775636085807517,
+          "t": 42.273832604543294,
+          "p": 0.0005591037574446464,
+          "positive": "3/3"
+        },
+        "dep_long": {
+          "diffs": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mean": 0.0,
+          "std": 0.0,
+          "t": Infinity,
+          "p": NaN,
+          "positive": "0/3"
+        },
+        "no_reentrant": {
+          "diffs": [
+            0.06666666666666668,
+            0.057142857142857134,
+            0.07619047619047617
+          ],
+          "mean": 0.06666666666666667,
+          "std": 0.009523809523809518,
+          "t": 12.124355652982148,
+          "p": 0.006734083335155556,
+          "positive": "3/3"
+        },
+        "root_reentrant": {
+          "diffs": [
+            0.0769230769230769,
+            0.07100591715976334,
+            0.08284023668639057
+          ],
+          "mean": 0.07692307692307694,
+          "std": 0.005917159763313612,
+          "t": 22.5166604983954,
+          "p": 0.001966570241497057,
+          "positive": "3/3"
+        },
+        "nonroot_reentrant": {
+          "diffs": [
+            0.06015569709837226,
+            0.06086341118188254,
+            0.06086341118188254
+          ],
+          "mean": 0.060627506487379114,
+          "std": 0.0004085989166239496,
+          "t": 256.9999999999934,
+          "p": 1.5139930811384567e-05,
+          "positive": "3/3"
+        }
+      }
+    }
+  }
+}
