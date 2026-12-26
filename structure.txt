@@ -217,6 +217,27 @@
 |   |   |   |-- 44
 |   |   |   |   |-- best.pt
 |   |   |   |   |-- last.pt
+|   |-- probe_rel
+|   |   |-- relgt
+|   |   |   |-- 42
+|   |   |   |   |-- best.pt
+|   |   |   |   |-- last.pt
+|   |   |   |-- 43
+|   |   |   |   |-- best.pt
+|   |   |   |   |-- last.pt
+|   |   |   |-- 44
+|   |   |   |   |-- best.pt
+|   |   |   |   |-- last.pt
+|   |   |-- rgcn
+|   |   |   |-- 42
+|   |   |   |   |-- best.pt
+|   |   |   |   |-- last.pt
+|   |   |   |-- 43
+|   |   |   |   |-- best.pt
+|   |   |   |   |-- last.pt
+|   |   |   |-- 44
+|   |   |   |   |-- best.pt
+|   |   |   |   |-- last.pt
 |   |-- rte
 |   |   |-- best.pt
 |   |   |-- concept_vocab.json
@@ -494,6 +515,7 @@
 |   |   |-- models.cpython-311.pyc
 |   |   |-- models.cpython-312.pyc
 |   |   |-- pair_data.cpython-311.pyc
+|   |   |-- relbaselines.cpython-311.pyc
 |   |   |-- training.cpython-311.pyc
 |   |   |-- training.cpython-312.pyc
 |   |   |-- utils.cpython-311.pyc
@@ -507,10 +529,16 @@
 |   |-- inference.py
 |   |-- models.py
 |   |-- pair_data.py
+|   |-- relbaselines.py
 |   |-- training.py
 |   |-- utils.py
 |   |-- __init__.py
 |-- scripts
+|   |-- corpus_diag3.py
+|   |-- corpus_diag4.py
+|   |-- corpus_diag5.py
+|   |-- corpus_stats.py
+|   |-- corpus_stats2.py
 |   |-- diagnose.py
 |   |-- evaluate.py
 |   |-- export_glue_submission.py
@@ -522,6 +550,8 @@
 |   |-- step0_fit_test.py
 |   |-- step1_setup_lock.py
 |   |-- step2_probe.py
+|   |-- step2_reeval.py
+|   |-- step3_relbaselines.py
 |   |-- train.py
 |-- tests
 |   |-- __pycache__
@@ -568,9 +598,18 @@
 |-- probe_nc_meta.json
 |-- probe_probe_bf16.log
 |-- probe_probe_nc.log
+|-- probe_probe_rel.log
+|-- probe_rel.json
+|-- probe_rel_meta.json
 |-- protocol.json
 |-- pyproject.toml
 |-- README.md
+|-- reeval.log
+|-- reeval_all.json
+|-- reeval_fair.json
+|-- reeval_relvocab_cache.json
+|-- reeval_root.json
+|-- reeval_vocab_cache.json
 |-- requirements.txt
 |-- result.png
 |-- structure.txt
